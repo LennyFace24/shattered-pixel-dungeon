@@ -1,0 +1,158 @@
+name: Build
+
+# Every push builds all platform packages. Pushing a v* tag also publishes
+# them together as a GitHub Release, so players who want to play together can
+# grab packages built from the same commit.
+on:
+  push:
+    branches: [ lan-coop, main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  APP_NAME: Pixel Dungeon LAN
+
+jobs:
+  test:
+    name: Protocol tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      # the work happens on a side branch, where the cache would be read only by default
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Run tests
+        run: ./gradlew core:test
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: core/build/reports/tests/test
+          if-no-files-found: ignore
+
+  desktop-jar:
+    name: Desktop JAR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Build JAR
+        run: ./gradlew desktop:release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-jar
+          path: desktop/build/libs/*.jar
+
+  desktop-windows:
+    name: Windows package
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Build native package
+        run: ./gradlew desktop:jpackageImage
+      # The package is a self-contained folder, so it is shipped as a zip rather than an installer
+      - name: Zip
+        run: Compress-Archive -Path "desktop/build/jpackage/*" -DestinationPath "pixel-dungeon-lan-windows-x64.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows
+          path: pixel-dungeon-lan-windows-x64.zip
+
+  desktop-macos:
+    name: macOS package
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      # The build bundles an x64 Java runtime, and its packaging tool needs Rosetta 2 on Apple silicon
+      - name: Install Rosetta 2
+        run: softwareupdate --install-rosetta --agree-to-license
+      - name: Build native package
+        run: ./gradlew desktop:jpackageImage
+      # ditto keeps the symlinks and permissions an .app bundle needs
+      - name: Zip
+        run: cd desktop/build/jpackage && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME" ../../../pixel-dungeon-lan-macos-x64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos
+          path: pixel-dungeon-lan-macos-x64.zip
+
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      # anything else the build needs is downloaded by Gradle itself, the licences are already accepted
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-37
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Build debug APK
+        run: ./gradlew android:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-debug-apk
+          path: android/build/outputs/apk/debug/*.apk
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, desktop-jar, desktop-windows, desktop-macos, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          pattern: |
+            desktop-jar
+            desktop-windows
+            desktop-macos
+            android-debug-apk
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: release-assets/*
