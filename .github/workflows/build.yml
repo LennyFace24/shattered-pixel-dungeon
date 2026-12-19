@@ -145,15 +145,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # each package lands in its own folder, named after the artifact
       - uses: actions/download-artifact@v8
         with:
           path: release-assets
-          pattern: |
-            desktop-jar
-            desktop-windows
-            desktop-macos
-            android-debug-apk
-          merge-multiple: true
+      # fail rather than publish an empty release when a package is missing
       - uses: softprops/action-gh-release@v3
         with:
-          files: release-assets/*
+          files: |
+            release-assets/desktop-jar/*
+            release-assets/desktop-windows/*
+            release-assets/desktop-macos/*
+            release-assets/android-debug-apk/*
+          fail_on_unmatched_files: true
