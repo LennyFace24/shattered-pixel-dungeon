@@ -107,7 +107,7 @@ jobs:
         run: ./gradlew desktop:jpackageImage
       # ditto keeps the symlinks and permissions an .app bundle needs
       - name: Zip
-        run: cd desktop/build/jpackage && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME" ../../../pixel-dungeon-lan-macos-x64.zip
+        run: cd desktop/build/jpackage && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" ../../../pixel-dungeon-lan-macos-x64.zip
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-macos
@@ -123,10 +123,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # anything else the build needs is downloaded by Gradle itself, the licences are already accepted
+      # Android 16's second release is platform 37.0 in the SDK manager. Anything else the build
+      # needs is downloaded by Gradle itself, the licences are already accepted
       - uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools platforms;android-37
+          packages: platform-tools platforms;android-37.0
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: false
