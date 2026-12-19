@@ -26,6 +26,7 @@ import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.HeroSelectScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
@@ -60,6 +61,26 @@ public class WndGame extends Window {
 			}
 		});
 		curBtn.icon(Icons.get(Icons.PREFS));
+
+		if (Lan.active()) {
+			addButton( curBtn = new RedButton( Messages.get( this, "chat" ) ) {
+				@Override
+				protected void onClick() {
+					hide();
+					GameScene.show(new WndChat());
+				}
+			} );
+			curBtn.icon(Icons.get(Icons.INFO));
+
+			addButton( curBtn = new RedButton( Messages.get( this, "room" ) ) {
+				@Override
+				protected void onClick() {
+					hide();
+					GameScene.show(new WndLan());
+				}
+			} );
+			curBtn.icon(Icons.get(Icons.COMPASS));
+		}
 
 		// Challenges window
 		if (Dungeon.challenges > 0) {

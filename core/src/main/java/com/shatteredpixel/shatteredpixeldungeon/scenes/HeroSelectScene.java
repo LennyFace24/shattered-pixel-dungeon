@@ -32,6 +32,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Journal;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.ui.ActionIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.ui.CheckBox;
 import com.shatteredpixel.shatteredpixeldungeon.ui.ExitButton;
@@ -46,6 +47,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndChallenges;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndHeroInfo;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndKeyBindings;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndLan;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndMessage;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTextInput;
@@ -233,7 +235,8 @@ public class HeroSelectScene extends PixelScene {
 			add(btnOptions);
 		}
 
-		if (!Badges.isUnlocked(Badges.Badge.VICTORY) && !DeviceCompat.isDebug()){
+		//in a LAN room the seed comes from the room, so it is never cleared here
+		if (!Badges.isUnlocked(Badges.Badge.VICTORY) && !DeviceCompat.isDebug() && !Lan.active()){
 			Dungeon.challenges = 0;
 			SPDSettings.challenges(0);
 			SPDSettings.customSeed("");
@@ -639,6 +642,13 @@ public class HeroSelectScene extends PixelScene {
 			StyledButton seedButton = new StyledButton(Chrome.Type.BLANK, Messages.get(HeroSelectScene.class, "custom_seed"), 6){
 				@Override
 				protected void onClick() {
+					if (Lan.active()){
+						//everyone in the room has to play the same dungeon
+						ShatteredPixelDungeon.scene().addToFront( new WndMessage(
+								Messages.get(WndLan.class, "seed_locked")));
+						return;
+					}
+
 					if (!Badges.isUnlocked(Badges.Badge.VICTORY) && !DeviceCompat.isDebug()){
 						ShatteredPixelDungeon.scene().addToFront( new WndTitledMessage(
 								Icons.get(Icons.SEED),
@@ -696,13 +706,20 @@ public class HeroSelectScene extends PixelScene {
 				private static final long HOUR = 60 * MINUTE;
 				private static final long DAY = 24 * HOUR;
 
-				@Override
-				protected void onClick() {
-					super.onClick();
+					@Override
+					protected void onClick() {
+						super.onClick();
 
-					if (!Badges.isUnlocked(Badges.Badge.VICTORY) && !DeviceCompat.isDebug()){
-						ShatteredPixelDungeon.scene().addToFront( new WndTitledMessage(
-								Icons.get(Icons.CALENDAR),
+						if (Lan.active()){
+							//a daily run has its own seed, so it can't be part of the room's dungeon
+							ShatteredPixelDungeon.scene().addToFront( new WndMessage(
+									Messages.get(WndLan.class, "daily_locked")));
+							return;
+						}
+
+						if (!Badges.isUnlocked(Badges.Badge.VICTORY) && !DeviceCompat.isDebug()){
+							ShatteredPixelDungeon.scene().addToFront( new WndTitledMessage(
+									Icons.get(Icons.CALENDAR),
 								Messages.get(HeroSelectScene.class, "daily"),
 								Messages.get(HeroSelectScene.class, "daily_nowin"))
 						);

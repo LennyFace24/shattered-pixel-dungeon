@@ -21,6 +21,8 @@
 
 package com.shatteredpixel.shatteredpixeldungeon;
 
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.Net;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.TitleScene;
@@ -59,6 +61,9 @@ public class ShatteredPixelDungeon extends Game {
 	public void create() {
 		super.create();
 
+		Lan.init();
+		Lan.launchFromCommandLine();
+
 		updateSystemUI();
 		SPDAction.loadBindings();
 		
@@ -69,6 +74,13 @@ public class ShatteredPixelDungeon extends Game {
 
 		Sample.INSTANCE.load( Assets.Sounds.all );
 		
+	}
+
+	@Override
+	public void render() {
+		//network messages are always handled on the render thread, before anything else in the frame
+		Net.update();
+		super.render();
 	}
 
 	@Override

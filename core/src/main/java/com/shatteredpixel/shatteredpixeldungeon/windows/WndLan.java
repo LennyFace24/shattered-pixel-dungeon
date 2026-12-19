@@ -1,0 +1,287 @@
+/*
+ * Pixel Dungeon
+ * Copyright (C) 2012-2015 Oleg Dolya
+ *
+ * Shattered Pixel Dungeon
+ * Copyright (C) 2014-2026 Evan Debenham
+ *
+ * LAN multiplayer code
+ * Copyright (C) 2026 lennyface
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ */
+
+package com.shatteredpixel.shatteredpixeldungeon.windows;
+
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.Net;
+import com.shatteredpixel.shatteredpixeldungeon.net.NetProtocol;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
+import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
+import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
+import com.watabou.utils.Callback;
+
+import java.util.List;
+
+/**
+ * The LAN room. It follows the room's state: creating or joining a room, then the list of
+ * players once one has been entered.
+ */
+public class WndLan extends Window {
+
+	private static final int WIDTH		= 132;
+	private static final int BTN_HEIGHT	= 16;
+	private static final int MARGIN		= 2;
+
+	private final RenderedTextBlock status;
+	private final RenderedTextBlock players;
+	private final RenderedTextBlock title;
+
+	private final RedButton btnHost;
+	private final RedButton btnJoin;
+	private final RedButton btnStart;
+	private final RedButton btnChat;
+	private final RedButton btnLeave;
+
+	/** The room state and number of players the window was last laid out for. */
+	private Net.State shownState;
+	private int shownPlayers = -1;
+
+	public WndLan() {
+		super();
+
+		title = PixelScene.renderTextBlock( Messages.get( this, "title" ), 9 );
+		title.hardlight( TITLE_COLOR );
+		title.setPos( (WIDTH - title.width()) / 2, 0 );
+		add( title );
+
+		status = PixelScene.renderTextBlock( "", 6 );
+		status.maxWidth( WIDTH - MARGIN * 2 );
+		add( status );
+
+		players = PixelScene.renderTextBlock( "", 6 );
+		players.maxWidth( WIDTH - MARGIN * 2 );
+		add( players );
+
+		btnHost = new RedButton( Messages.get( this, "create" ), 7 ) {
+			@Override
+			protected void onClick() {
+				promptForPort();
+			}
+		};
+		add( btnHost );
+
+		btnJoin = new RedButton( Messages.get( this, "join" ), 7 ) {
+			@Override
+			protected void onClick() {
+				promptForAddress();
+			}
+		};
+		add( btnJoin );
+
+		btnStart = new RedButton( Messages.get( this, "start" ) ) {
+			@Override
+			protected void onClick() {
+				hide();
+				Lan.startGame();
+			}
+		};
+		btnStart.icon( Icons.get( Icons.ENTER ) );
+		btnStart.textColor( TITLE_COLOR );
+		add( btnStart );
+
+		btnChat = new RedButton( Messages.get( this, "chat" ) ) {
+			@Override
+			protected void onClick() {
+				hide();
+				Lan.showWindow( new WndChat() );
+			}
+		};
+		btnChat.icon( Icons.get( Icons.INFO ) );
+		add( btnChat );
+
+		btnLeave = new RedButton( Messages.get( this, "leave" ) ) {
+			@Override
+			protected void onClick() {
+				hide();
+				Lan.leave();
+			}
+		};
+		btnLeave.icon( Icons.get( Icons.EXIT ) );
+		add( btnLeave );
+
+		layout();
+	}
+
+	@Override
+	public void update() {
+		super.update();
+
+		Net.State state = Net.state();
+		if ( state != shownState || Net.players().size() != shownPlayers ) layout();
+	}
+
+	/** Rebuilds the window for the room's current state. */
+	private void layout() {
+		Net.State state = Net.state();
+		shownState = state;
+		shownPlayers = Net.players().size();
+
+		boolean failed = state == Net.State.OFFLINE
+				&& ( Lan.lastReject() != null || Lan.lastLost() != null );
+		status.text( statusText( state ) );
+		status.setPos( MARGIN, title.bottom() + MARGIN );
+		if ( failed ) {
+			status.hardlight( CharSprite.NEGATIVE );
+		} else {
+			status.resetColor();
+		}
+
+		float y = status.bottom() + MARGIN;
+
+		boolean inRoom = state == Net.State.HOSTING || state == Net.State.JOINED;
+		players.visible = players.active = inRoom;
+		if ( inRoom ) {
+			players.text( playerList() );
+			players.setPos( MARGIN, y );
+			y = players.bottom() + MARGIN;
+		}
+
+		if ( state == Net.State.OFFLINE ) {
+			placeRow( btnHost, btnJoin, y );
+		} else if ( inRoom ) {
+			placeRow( btnStart, null, y );
+			y += BTN_HEIGHT + MARGIN;
+			placeRow( btnChat, btnLeave, y );
+		} else {
+			//still connecting, so all there is to do is give up
+			placeRow( btnLeave, null, y );
+		}
+		y += BTN_HEIGHT;
+
+		resize( WIDTH, (int) (y + MARGIN) );
+	}
+
+	/** Lays out up to two buttons on one row, and hides the buttons that aren't on it. */
+	private void placeRow( RedButton left, RedButton right, float y ) {
+		for ( RedButton button : new RedButton[]{ btnHost, btnJoin, btnStart, btnChat, btnLeave } ) {
+			button.visible = button.active = button == left || button == right;
+		}
+		if ( right == null ) {
+			left.setRect( 0, y, WIDTH, BTN_HEIGHT );
+		} else {
+			left.setRect( 0, y, (WIDTH - MARGIN) / 2, BTN_HEIGHT );
+			right.setRect( left.right() + MARGIN, y, WIDTH - left.right() - MARGIN, BTN_HEIGHT );
+		}
+	}
+
+	private String statusText( Net.State state ) {
+		switch ( state ) {
+			case CONNECTING:
+				return Messages.get( this, "connecting" );
+			case HOSTING:
+				return Messages.get( this, "hosting", Lan.hostPort(), Net.seed() );
+			case JOINED:
+				return Messages.get( this, "joined", Net.seed() );
+			default:
+				if ( Lan.lastReject() != null ) {
+					return Messages.get( this, "reject_" + knownReason( Lan.lastReject() ) );
+				} else if ( Lan.lastLost() != null ) {
+					return Messages.get( this, NetProtocol.R_HOST_CLOSE.equals( Lan.lastLost() )
+							? "host_close" : "lost" );
+				}
+				return Messages.get( this, "hint" );
+		}
+	}
+
+	//only the reasons the protocol defines have a message, anything else counts as a lost connection
+	private String knownReason( String reason ) {
+		return NetProtocol.R_VERSION.equals( reason ) ? NetProtocol.R_VERSION
+				: NetProtocol.R_PROTOCOL.equals( reason ) ? NetProtocol.R_PROTOCOL
+				: NetProtocol.R_FULL.equals( reason ) ? NetProtocol.R_FULL
+				: NetProtocol.R_CONNECT.equals( reason ) ? NetProtocol.R_CONNECT
+				: NetProtocol.R_TIMEOUT.equals( reason ) ? NetProtocol.R_TIMEOUT
+				: NetProtocol.R_LOST;
+	}
+
+	private String playerList() {
+		List<Net.Player> everyone = Net.players();
+		StringBuilder list = new StringBuilder(
+				Messages.get( this, "players_in", everyone.size(), NetProtocol.MAX_PLAYERS ) );
+		int me = Net.myId();
+		for ( Net.Player player : everyone ) {
+			list.append( "\n" ).append( Lan.playerName( player.id ) );
+			if ( player.id == me ) {
+				list.append( Messages.get( this, "you" ) );
+			} else if ( player.pos >= 0 ) {
+				list.append( Messages.get( this, "on_floor", player.depth ) );
+			}
+		}
+		return list.toString();
+	}
+
+	private void promptForPort() {
+		Lan.showWindow( new WndTextInput(
+				Messages.get( this, "port_title" ),
+				Messages.get( this, "port_desc" ),
+				Integer.toString( NetProtocol.DEFAULT_PORT ),
+				5,
+				false,
+				Messages.get( this, "create_ok" ),
+				Messages.get( this, "cancel" ) ) {
+			@Override
+			public void onSelect( boolean positive, String text ) {
+				if ( !positive ) return;
+
+				final int port = NetProtocol.parsePort( text );
+				if ( port < 0 ) {
+					Lan.showWindow( new WndMessage( Messages.get( WndLan.class, "bad_port" ) ) );
+					return;
+				}
+				Lan.withLanPermission( new Callback() {
+					@Override
+					public void call() {
+						if ( !Lan.host( port ) ) {
+							Lan.showWindow( new WndMessage( Messages.get( WndLan.class, "port_taken" ) ) );
+						}
+					}
+				} );
+			}
+		} );
+	}
+
+	private void promptForAddress() {
+		Lan.showWindow( new WndTextInput(
+				Messages.get( this, "address_title" ),
+				Messages.get( this, "address_desc" ),
+				Lan.lastAddress(),
+				60,
+				false,
+				Messages.get( this, "join_ok" ),
+				Messages.get( this, "cancel" ) ) {
+			@Override
+			public void onSelect( boolean positive, String text ) {
+				if ( !positive ) return;
+
+				if ( !Lan.join( text ) ) {
+					Lan.showWindow( new WndMessage( Messages.get( WndLan.class, "bad_address" ) ) );
+				}
+			}
+		} );
+	}
+}

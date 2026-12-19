@@ -164,6 +164,9 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.Ballistica;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.Net;
+import com.shatteredpixel.shatteredpixeldungeon.net.NetProtocol;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AlchemyScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
@@ -1240,6 +1243,7 @@ public class Hero extends Char {
 				}
 				
 				sprite.operate( dst );
+				Net.sendAnim( NetProtocol.OPERATE, dst );
 				
 			} else {
 				ready();
@@ -1301,6 +1305,7 @@ public class Hero extends Char {
 			if (hasKey) {
 				
 				sprite.operate( doorCell );
+			Net.sendAnim( NetProtocol.OPERATE, doorCell );
 				
 				Sample.INSTANCE.play( Assets.Sounds.UNLOCK );
 				
@@ -1329,6 +1334,7 @@ public class Hero extends Char {
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_CRYSTAL
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_BOULDER)
 				&& Dungeon.level.insideMap(action.dst)){
+				Net.sendAnim( NetProtocol.ATTACK, action.dst );
 				sprite.attack(action.dst, new Callback() {
 					@Override
 					public void call() {
@@ -1490,6 +1496,7 @@ public class Hero extends Char {
 
 			}
 			//attack target cleared on onAttackComplete
+			Net.sendAnim( NetProtocol.ATTACK, attackTarget.pos );
 			sprite.attack( attackTarget.pos );
 
 			return false;
@@ -2399,6 +2406,8 @@ public class Hero extends Char {
 	@Override
 	public void onMotionComplete() {
 		GameScene.checkKeyHold();
+		//lets the other players in a LAN room see each step of a longer walk
+		Lan.announce();
 	}
 	
 	@Override
