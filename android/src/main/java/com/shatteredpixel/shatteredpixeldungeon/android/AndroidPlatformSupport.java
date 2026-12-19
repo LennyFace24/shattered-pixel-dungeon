@@ -27,6 +27,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.UriPermission;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Rect;
 import android.net.ConnectivityManager;
@@ -45,6 +46,7 @@ import com.badlogic.gdx.graphics.g2d.PixmapPacker;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
+import com.watabou.noosa.Callback;
 import com.watabou.noosa.Game;
 import com.watabou.utils.PlatformSupport;
 import com.watabou.utils.RectF;
@@ -203,7 +205,45 @@ public class AndroidPlatformSupport extends PlatformSupport {
 
 	@Override
 	public boolean supportsVibration() {
-		return true; //always true on Android
+		return true; //always true on android
+	}
+
+	//Android 17+ requires a runtime permission to reach devices on the local network
+	private static final int LAN_PERMISSION_CODE = 1235;
+	private static final String LAN_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
+	private static LanPermissionCallback lanPermissionCallback;
+
+	@Override
+	public void requestLanPermission( final LanPermissionCallback callback ){
+		if (Build.VERSION.SDK_INT < 37
+				|| AndroidLauncher.instance.checkSelfPermission(LAN_PERMISSION) == PackageManager.PERMISSION_GRANTED){
+			callback.call( true );
+			return;
+		}
+
+		lanPermissionCallback = callback;
+		AndroidLauncher.instance.runOnUiThread(new Runnable() {
+			@Override
+			public void run() {
+				AndroidLauncher.instance.requestPermissions(new String[]{LAN_PERMISSION}, LAN_PERMISSION_CODE);
+			}
+		});
+	}
+
+	public void onLanPermissionResult(int requestCode, int[] grantResults){
+		if (requestCode != LAN_PERMISSION_CODE || lanPermissionCallback == null) return;
+
+		final boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+		final LanPermissionCallback callback = lanPermissionCallback;
+		lanPermissionCallback = null;
+
+		//the result arrives on the UI thread, but all game logic runs on the render thread
+		Game.runOnRenderThread(new Callback() {
+			@Override
+			public void call() {
+				callback.call( granted );
+			}
+		});
 	}
 
 	@Override

@@ -9,6 +9,8 @@
 	<uses-permission android:name="android.permission.VIBRATE" />
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+	<!-- Needed on Android 17+ to reach other players on the local network -->
+	<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
 	<!--Auto-generated permission that isn't needed-->
 	<uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />

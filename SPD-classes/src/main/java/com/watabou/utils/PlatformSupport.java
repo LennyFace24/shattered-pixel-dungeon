@@ -76,6 +76,15 @@ public abstract class PlatformSupport {
 		}
 	}
 
+	//Android 17+ needs a runtime permission to reach the local network, other platforms don't
+	public void requestLanPermission( LanPermissionCallback callback ){
+		callback.call( true );
+	}
+
+	public interface LanPermissionCallback {
+		void call( boolean granted );
+	}
+
 	public void setHonorSilentSwitch( boolean value ){
 		//does nothing by default
 	}

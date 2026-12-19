@@ -210,6 +210,12 @@ public class AndroidLauncher extends AndroidApplication {
 		super.onWindowFocusChanged(hasFocus);
 		support.updateSystemUI();
 	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		support.onLanPermissionResult(requestCode, grantResults);
+	}
 	
 	@Override
 	public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
