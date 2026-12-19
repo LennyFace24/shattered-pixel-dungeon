@@ -6,4 +6,11 @@ java.sourceCompatibility = java.targetCompatibility = appJavaCompatibility
 dependencies {
     api project(':SPD-classes')
     implementation project(':services')
+
+    //used by the net package for the LAN wire format
+    //noinspection GradleDependency , later JSON versions cause crashes on old versions of android
+    implementation "org.json:json:20170516"
+
+    //only the net package is tested, the rest of the game can't run without a display
+    testImplementation 'junit:junit:4.13.2'
 }
