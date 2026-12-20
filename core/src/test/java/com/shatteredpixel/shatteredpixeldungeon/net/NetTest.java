@@ -426,8 +426,9 @@ public class NetTest {
 			assertEquals( "2|WARRIOR", await( () -> me.picks.size() < 2 ? null : me.picks.get( 1 ) ) );
 			assertEquals( "WARRIOR", Net.player( 2 ).cls );
 
-			hostLink.send( NetProtocol.game( new JSONObject().put( "t", "frame" ).put( "time", 1.5 ) ) );
-			assertEquals( "1|frame", await( () -> me.game.isEmpty() ? null : me.game.get( 0 ) ) );
+			JSONObject frame = new JSONObject().put( "t", "frame" ).put( "time", 1.5 );
+			hostLink.send( NetProtocol.game( frame ) );
+			assertEquals( Net.HOST_ID + "|" + frame.toString(), await( () -> me.game.isEmpty() ? null : me.game.get( 0 ) ) );
 			//an empty envelope holds nothing
 			hostLink.send( NetProtocol.msg( NetProtocol.GAME ) );
 			pump( 200 );
