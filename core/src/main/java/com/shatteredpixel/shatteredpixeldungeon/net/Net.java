@@ -39,6 +39,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * The LAN room. One player hosts and everyone else connects to them by IP, with the host
  * relaying messages so that clients never need to reach each other.
  *
+ * Messages from the game itself are passed on unread, so that nothing in here needs to know
+ * what a dungeon is.
+ *
  * Network threads only move bytes and queue events. Everything that touches the room,
  * including every listener callback, happens on the render thread inside update().
  */
@@ -49,22 +52,14 @@ public class Net {
 	public static class Player {
 		public int id;
 		public String name = "";
+		/** The hero they want to play, as a class name, or "" while they haven't chosen one. */
 		public String cls = "";
-		public int tier;
-		public int depth;
-		public int branch;
-		/** -1 until the player has entered the dungeon. */
-		public int pos = -1;
 
 		public Player copy() {
 			Player copy = new Player();
 			copy.id = id;
 			copy.name = name;
 			copy.cls = cls;
-			copy.tier = tier;
-			copy.depth = depth;
-			copy.branch = branch;
-			copy.pos = pos;
 			return copy;
 		}
 	}
@@ -74,10 +69,14 @@ public class Net {
 		void onRoomJoined( boolean asHost, String seed );
 		void onRoomRejected( String reason );
 		void onPlayerJoin( Player player );
+		/** A player chose, or chose again, the hero they want to play. */
+		void onPlayerPick( int id, String cls );
 		void onPlayerLeave( int id );
-		/** The player moved, changed floors, or changed their appearance. */
-		void onPlayerPos( Player player );
-		void onPlayerAnim( int id, String kind, int cell );
+		/**
+		 * A message from the game: on the host it comes from the player with that id, on a
+		 * client from the host. They arrive in the order they were sent.
+		 */
+		void onGame( int from, JSONObject msg );
 		void onChat( int id, String name, String text );
 		/** An active room ended unexpectedly, such as losing the host. */
 		void onRoomLost( String reason );
@@ -125,6 +124,8 @@ public class Net {
 
 	private static String roomSeed = "";
 	private static int nextId = HOST_ID + 1;
+	/** Set once the run has begun, from which point nobody else is let in. */
+	private static boolean started;
 	private static ArrayList<Player> players = new ArrayList<>();
 
 	//hosting
@@ -165,6 +166,11 @@ public class Net {
 
 	public static synchronized boolean isHost() {
 		return state == State.HOSTING;
+	}
+
+	/** True once the run has begun and the room stopped letting players in. */
+	public static synchronized boolean started() {
+		return started;
 	}
 
 	public static synchronized String seed() {
@@ -216,6 +222,7 @@ public class Net {
 		roomVersion = versionCode;
 		roomSeed = seed == null ? "" : seed;
 		nextId = HOST_ID + 1;
+		started = false;
 
 		Player me = new Player();
 		me.id = HOST_ID;
@@ -331,6 +338,11 @@ public class Net {
 		cleanup();
 	}
 
+	/** Closes the room to newcomers, from when the run begins. */
+	public static synchronized void start() {
+		started = true;
+	}
+
 	public static synchronized void setListener( Listener listener ) {
 		Net.listener = listener;
 	}
@@ -358,6 +370,7 @@ public class Net {
 
 		roomSeed = "";
 		nextId = HOST_ID + 1;
+		started = false;
 		state = State.OFFLINE;
 	}
 
@@ -380,7 +393,7 @@ public class Net {
 	// *** Sending ***
 	// **********************
 
-	//these three are safe to call from any thread, they only queue a message
+	//these are safe to call from any thread, they only queue a message
 
 	public static synchronized void sendChat( String text ) {
 		text = NetProtocol.cleanText( text, NetProtocol.MAX_CHAT );
@@ -402,47 +415,57 @@ public class Net {
 		}
 	}
 
-	/** Tells the room where this player is and what they look like. */
-	public static synchronized void sendPos( int depth, int branch, int pos, String cls, int tier ) {
-		if ( state != State.HOSTING && state != State.JOINED ) return;
+	/** Chooses the hero this player wants for the run. Does nothing once the run has begun. */
+	public static synchronized void pick( String cls ) {
+		if ( !active() || started ) return;
+		cls = NetProtocol.cleanClass( cls );
 
-		JSONObject msg = NetProtocol.msg( NetProtocol.POS );
-		msg.put( NetProtocol.DEPTH, depth );
-		msg.put( NetProtocol.BRANCH, branch );
-		msg.put( NetProtocol.CELL, pos );
-		msg.put( NetProtocol.CLS, cls == null ? "" : cls );
-		msg.put( NetProtocol.TIER, tier );
-
-		if ( state == State.HOSTING ) {
-			Player me = player( HOST_ID );
-			if ( me != null ) {
-				me.depth = depth;
-				me.branch = branch;
-				me.pos = pos;
-				me.cls = cls == null ? "" : cls;
-				me.tier = tier;
-			}
-			msg.put( NetProtocol.ID, HOST_ID );
-			broadcast( msg, null );
-		} else {
-			host.send( msg );
+		if ( state == State.JOINED ) {
+			host.send( NetProtocol.msg( NetProtocol.PICK ).put( NetProtocol.CLS, cls ) );
+			return;
 		}
+
+		Player me = player( HOST_ID );
+		if ( me != null ) me.cls = cls;
+		JSONObject pick = NetProtocol.msg( NetProtocol.PICK );
+		pick.put( NetProtocol.ID, HOST_ID );
+		pick.put( NetProtocol.CLS, cls );
+		broadcast( pick, null );
+		//the host's own pick skips the network, but reaches the game the same way
+		if ( listener != null ) listener.onPlayerPick( HOST_ID, cls );
 	}
 
-	/** Tells the room that this player is attacking, zapping, or operating on a cell. */
-	public static synchronized void sendAnim( String kind, int cell ) {
-		if ( state != State.HOSTING && state != State.JOINED ) return;
+	/**
+	 * Sends a game message to the host. Returns false if they can't take it, which means the
+	 * room is gone or the host is too far behind. Only a client can.
+	 */
+	public static synchronized boolean sendGame( JSONObject msg ) {
+		return state == State.JOINED && host != null && host.send( NetProtocol.game( msg ) );
+	}
 
-		JSONObject msg = NetProtocol.msg( NetProtocol.ANIM );
-		msg.put( NetProtocol.KIND, kind );
-		msg.put( NetProtocol.CELL, cell );
-
-		if ( state == State.HOSTING ) {
-			msg.put( NetProtocol.ID, HOST_ID );
-			broadcast( msg, null );
-		} else {
-			host.send( msg );
+	/**
+	 * Sends a game message to one other player. Returns false if they aren't in the room, or
+	 * are too far behind to take it. Only the host can.
+	 */
+	public static synchronized boolean sendGame( int playerId, JSONObject msg ) {
+		if ( state != State.HOSTING || playerId == HOST_ID ) return false;
+		for ( NetLink link : links ) {
+			if ( link.id == playerId ) return link.send( NetProtocol.game( msg ) );
 		}
+		return false;
+	}
+
+	/**
+	 * Sends a game message to every other player. Returns those who didn't take it, so that
+	 * they can be brought up to date some other way. Only the host can.
+	 */
+	public static synchronized ArrayList<Integer> broadcastGame( JSONObject msg ) {
+		ArrayList<Integer> missed = new ArrayList<>();
+		if ( state != State.HOSTING ) return missed;
+		for ( NetLink link : links ) {
+			if ( link.id >= 0 && !link.send( NetProtocol.game( msg ) ) ) missed.add( link.id );
+		}
+		return missed;
 	}
 
 	private static void broadcast( JSONObject msg, NetLink except ) {
@@ -522,14 +545,17 @@ public class Net {
 				if ( link.id < 0 ) {
 					if ( NetProtocol.HELLO.equals( type ) ) onHello( link, event.msg );
 					else closeLink( link, "no hello" );
-				} else if ( NetProtocol.CHAT.equals( type ) ) {
-					onClientChat( link, event.msg );
-				} else if ( NetProtocol.POS.equals( type ) ) {
-					onClientPos( link, event.msg );
-				} else if ( NetProtocol.ANIM.equals( type ) ) {
-					onClientAnim( link, event.msg );
 				} else if ( NetProtocol.BYE.equals( type ) ) {
 					closeLink( link, "left" );
+				} else if ( link.isClosing() ) {
+					//a leaving player's goodbye was their last word
+				} else if ( NetProtocol.CHAT.equals( type ) ) {
+					onClientChat( link, event.msg );
+				} else if ( NetProtocol.PICK.equals( type ) ) {
+					onClientPick( link, event.msg );
+				} else if ( NetProtocol.GAME.equals( type ) ) {
+					JSONObject game = event.msg.optJSONObject( NetProtocol.PAYLOAD );
+					if ( game != null && listener != null ) listener.onGame( link.id, game );
 				}
 				break;
 		}
@@ -543,6 +569,8 @@ public class Net {
 			reason = NetProtocol.R_VERSION;
 		} else if ( players.size() >= NetProtocol.MAX_PLAYERS ) {
 			reason = NetProtocol.R_FULL;
+		} else if ( started ) {
+			reason = NetProtocol.R_STARTED;
 		}
 		if ( reason != null ) {
 			JSONObject reject = NetProtocol.msg( NetProtocol.REJECT );
@@ -555,8 +583,6 @@ public class Net {
 		Player player = new Player();
 		player.id = link.id = nextId++;
 		player.name = NetProtocol.cleanText( msg.optString( NetProtocol.NAME, "" ), NetProtocol.MAX_NAME );
-		player.cls = NetProtocol.cleanText( msg.optString( NetProtocol.CLS, "" ), 32 );
-		player.tier = Math.max( 0, msg.optInt( NetProtocol.TIER, 0 ) );
 		players.add( player );
 
 		JSONObject welcome = NetProtocol.msg( NetProtocol.WELCOME );
@@ -566,7 +592,7 @@ public class Net {
 		link.send( welcome );
 
 		JSONObject join = NetProtocol.msg( NetProtocol.JOIN );
-		NetProtocol.putPlayer( join, player.id, player.name, player.cls, player.tier );
+		NetProtocol.putPlayer( join, player.id, player.name, player.cls );
 		broadcast( join, link );
 
 		if ( listener != null ) listener.onPlayerJoin( player.copy() );
@@ -585,49 +611,21 @@ public class Net {
 		if ( listener != null ) listener.onChat( link.id, chat.optString( NetProtocol.NAME, "" ), text );
 	}
 
-	//a position that is clearly nonsense, such as from a broken or modified client
-	private static boolean plausiblePos( int depth, int pos ) {
-		return pos >= 0 && pos < 65536 && depth > -100 && depth < 1000;
-	}
-
-	private static void onClientPos( NetLink link, JSONObject msg ) {
-		int depth = msg.optInt( NetProtocol.DEPTH, Integer.MIN_VALUE );
-		int pos = msg.optInt( NetProtocol.CELL, -1 );
-		if ( !plausiblePos( depth, pos ) ) return;
+	private static void onClientPick( NetLink link, JSONObject msg ) {
+		String cls = NetProtocol.cleanClass( msg.optString( NetProtocol.CLS, "" ) );
 
 		Player player = player( link.id );
 		if ( player == null ) return;
-		player.depth = depth;
-		player.branch = msg.optInt( NetProtocol.BRANCH, 0 );
-		player.pos = pos;
-		player.cls = NetProtocol.cleanText( msg.optString( NetProtocol.CLS, "" ), 32 );
-		player.tier = Math.max( 0, msg.optInt( NetProtocol.TIER, 0 ) );
+		player.cls = cls;
 
-		//the sender's own id is never trusted, every relayed message carries the id of its link
-		JSONObject relay = NetProtocol.msg( NetProtocol.POS );
+		//the sender's own id is never trusted, every relayed message carries the id of its link,
+		//and the sender gets it back as well, so that everyone agrees on the room
+		JSONObject relay = NetProtocol.msg( NetProtocol.PICK );
 		relay.put( NetProtocol.ID, link.id );
-		relay.put( NetProtocol.DEPTH, depth );
-		relay.put( NetProtocol.BRANCH, player.branch );
-		relay.put( NetProtocol.CELL, pos );
-		relay.put( NetProtocol.CLS, player.cls );
-		relay.put( NetProtocol.TIER, player.tier );
-		broadcast( relay, link );
+		relay.put( NetProtocol.CLS, cls );
+		broadcast( relay, null );
 
-		if ( listener != null ) listener.onPlayerPos( player.copy() );
-	}
-
-	private static void onClientAnim( NetLink link, JSONObject msg ) {
-		String kind = msg.optString( NetProtocol.KIND, "" );
-		int cell = msg.optInt( NetProtocol.CELL, -1 );
-		if ( !( NetProtocol.ATTACK.equals( kind ) || NetProtocol.ZAP.equals( kind )
-				|| NetProtocol.OPERATE.equals( kind ) ) || cell < 0 || cell >= 65536 ) return;
-
-		JSONObject relay = NetProtocol.msg( NetProtocol.ANIM );
-		relay.put( NetProtocol.ID, link.id );
-		relay.put( NetProtocol.KIND, kind );
-		relay.put( NetProtocol.CELL, cell );
-		broadcast( relay, link );
-		if ( listener != null ) listener.onPlayerAnim( link.id, kind, cell );
+		if ( listener != null ) listener.onPlayerPick( link.id, cls );
 	}
 
 	private static boolean removePlayer( int id ) {
@@ -682,8 +680,7 @@ public class Net {
 		Player player = new Player();
 		player.id = id;
 		player.name = NetProtocol.cleanText( entry.optString( NetProtocol.NAME, "" ), NetProtocol.MAX_NAME );
-		player.cls = NetProtocol.cleanText( entry.optString( NetProtocol.CLS, "" ), 32 );
-		player.tier = Math.max( 0, entry.optInt( NetProtocol.TIER, 0 ) );
+		player.cls = NetProtocol.cleanClass( entry.optString( NetProtocol.CLS, "" ) );
 		return player;
 	}
 
@@ -736,27 +733,18 @@ public class Net {
 			int id = msg.optInt( NetProtocol.ID, -1 );
 			if ( removePlayer( id ) && listener != null ) listener.onPlayerLeave( id );
 
-		} else if ( NetProtocol.POS.equals( type ) ) {
+		} else if ( NetProtocol.PICK.equals( type ) ) {
 			int id = msg.optInt( NetProtocol.ID, -1 );
-			int depth = msg.optInt( NetProtocol.DEPTH, Integer.MIN_VALUE );
-			int pos = msg.optInt( NetProtocol.CELL, -1 );
-			if ( !plausiblePos( depth, pos ) ) return;
+			String cls = NetProtocol.cleanClass( msg.optString( NetProtocol.CLS, "" ) );
 			Player player = player( id );
-			if ( player == null || id == host.id ) return;
-			player.depth = depth;
-			player.branch = msg.optInt( NetProtocol.BRANCH, 0 );
-			player.pos = pos;
-			player.cls = NetProtocol.cleanText( msg.optString( NetProtocol.CLS, "" ), 32 );
-			player.tier = Math.max( 0, msg.optInt( NetProtocol.TIER, 0 ) );
-			if ( listener != null ) listener.onPlayerPos( player.copy() );
-
-		} else if ( NetProtocol.ANIM.equals( type ) ) {
-			int id = msg.optInt( NetProtocol.ID, -1 );
-			String kind = msg.optString( NetProtocol.KIND, "" );
-			int cell = msg.optInt( NetProtocol.CELL, -1 );
-			if ( player( id ) != null && cell >= 0 && cell < 65536 && listener != null ) {
-				listener.onPlayerAnim( id, kind, cell );
+			if ( player != null ) {
+				player.cls = cls;
+				if ( listener != null ) listener.onPlayerPick( id, cls );
 			}
+
+		} else if ( NetProtocol.GAME.equals( type ) ) {
+			JSONObject game = msg.optJSONObject( NetProtocol.PAYLOAD );
+			if ( game != null && listener != null ) listener.onGame( HOST_ID, game );
 
 		} else if ( NetProtocol.CHAT.equals( type ) ) {
 			int id = msg.optInt( NetProtocol.ID, -1 );

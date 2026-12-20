@@ -40,28 +40,31 @@ import java.util.List;
 /**
  * Constants and helpers for the LAN wire protocol.
  *
- * Every message is a JSON object with a "t" field naming its type. Values are only ever
- * integers or strings: the JSON implementation bundled with Android is a reduced one, and
- * floating point text can differ between platforms.
+ * Every message is a JSON object with a "t" field naming its type. Room messages only carry
+ * integers and strings: the JSON implementation bundled with Android is a reduced one. The
+ * game messages that ride inside them carry whole saved objects as well, see {@link LanCodec}.
  */
 public final class NetProtocol {
 
 	/** Bump whenever messages change in a way that older builds can't talk to. */
-	public static final int VERSION = 1;
+	public static final int VERSION = 2;
 
 	public static final int DEFAULT_PORT = 22222;
 
 	public static final int MAX_PLAYERS = 4;
 
-	/** Any frame larger than this is treated as a broken connection. */
-	public static final int MAX_FRAME = 1 << 20;
+	/** Any frame larger than this is treated as a broken connection. A whole floor fits in one. */
+	public static final int MAX_FRAME = 8 << 20;
 
 	public static final int MAX_NAME = 16;
 	public static final int MAX_CHAT = 200;
+	/** Longer names than any hero class has, so that junk can't be passed off as one. */
+	public static final int MAX_CLASS = 16;
 
 	/** How many of this device's addresses the host is shown to pass on. */
 	public static final int MAX_ADDRESSES = 3;
 
+	/** The field naming every message's type. */
 	public static final String TYPE = "t";
 
 	public static final String HELLO   = "hello";
@@ -69,34 +72,30 @@ public final class NetProtocol {
 	public static final String REJECT  = "reject";
 	public static final String JOIN    = "join";
 	public static final String LEAVE   = "leave";
-	public static final String POS     = "pos";
-	public static final String ANIM    = "anim";
+	/** Someone in the lobby chose their hero. */
+	public static final String PICK    = "pick";
+	/** A message from the game itself, passed on unread. */
+	public static final String GAME    = "game";
 	public static final String CHAT    = "chat";
 	public static final String BYE     = "bye";
 
 	public static final String ID      = "id";
 	public static final String NAME    = "name";
 	public static final String CLS     = "cls";
-	public static final String TIER    = "tier";
 	public static final String PROTO   = "proto";
 	public static final String VER     = "ver";
 	public static final String SEED    = "seed";
 	public static final String PLAYERS = "players";
 	public static final String REASON  = "reason";
-	public static final String DEPTH   = "depth";
-	public static final String BRANCH  = "branch";
-	public static final String CELL    = "cell";
-	public static final String KIND    = "kind";
 	public static final String TEXT    = "text";
-
-	public static final String ATTACK  = "attack";
-	public static final String ZAP     = "zap";
-	public static final String OPERATE = "operate";
+	/** The game message inside a "game" message. */
+	public static final String PAYLOAD = "g";
 
 	//reasons a room can be refused or end, these are matched to text by the game
 	public static final String R_VERSION    = "version";
 	public static final String R_PROTOCOL   = "protocol";
 	public static final String R_FULL       = "full";
+	public static final String R_STARTED    = "started";
 	public static final String R_CONNECT    = "connect";
 	public static final String R_BIND       = "bind";
 	public static final String R_TIMEOUT    = "timeout";
@@ -112,18 +111,27 @@ public final class NetProtocol {
 		return msg;
 	}
 
-	public static void putPlayer( JSONObject msg, int id, String name, String cls, int tier ) {
+	/** The room's envelope for a game message, which is carried just as it is. */
+	public static JSONObject game( JSONObject message ) {
+		return msg( GAME ).put( PAYLOAD, message );
+	}
+
+	/** The text of a hero class name as it travels, or "" if there isn't one. */
+	public static String cleanClass( String cls ) {
+		return cls == null ? "" : NetProtocol.cleanText( cls, MAX_CLASS );
+	}
+
+	public static void putPlayer( JSONObject msg, int id, String name, String cls ) {
 		msg.put( ID, id );
 		msg.put( NAME, name );
 		msg.put( CLS, cls );
-		msg.put( TIER, tier );
 	}
 
 	public static JSONArray players( Iterable<Net.Player> players ) {
 		JSONArray array = new JSONArray();
 		for ( Net.Player p : players ) {
 			JSONObject entry = new JSONObject();
-			putPlayer( entry, p.id, p.name, p.cls, p.tier );
+			putPlayer( entry, p.id, p.name, p.cls );
 			array.put( entry );
 		}
 		return array;

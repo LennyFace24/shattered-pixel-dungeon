@@ -196,19 +196,26 @@ public class NetTest {
 		assertEquals( 2, room.joined.size() );
 		assertEquals( 3, Net.players().size() );
 
-		//positions and chat from one client reach the others, tagged with the sender's id
-		alice.link.send( NetProtocol.msg( NetProtocol.POS ).put( "id", 99 )
-				.put( "depth", 1 ).put( "branch", 0 ).put( "cell", 40 )
-				.put( "cls", "WARRIOR" ).put( "tier", 1 ) );
-		Net.Player moved = await( () -> room.positions.isEmpty() ? null : room.positions.get( 0 ) );
-		assertNotNull( moved );
-		assertEquals( 2, moved.id );
-		assertEquals( 40, moved.pos );
-		assertEquals( "WARRIOR", moved.cls );
-		JSONObject relayed = carol.awaitMessage( NetProtocol.POS );
-		assertNotNull( relayed );
-		assertEquals( "the sender can't choose its own id", 2, relayed.getInt( "id" ) );
-		assertEquals( 40, relayed.getInt( "cell" ) );
+		//a hero picked in the lobby reaches everyone, tagged with the sender's id
+		alice.link.send( NetProtocol.msg( NetProtocol.PICK ).put( NetProtocol.CLS, "MAGE" ) );
+		assertEquals( "2|MAGE", await( () -> room.picks.isEmpty() ? null : room.picks.get( 0 ) ) );
+		assertEquals( "MAGE", Net.player( 2 ).cls );
+		JSONObject pick = carol.awaitMessage( NetProtocol.PICK );
+		assertNotNull( pick );
+		assertEquals( "the sender can't choose its own id", 2, pick.getInt( NetProtocol.ID ) );
+		assertEquals( "MAGE", pick.getString( NetProtocol.CLS ) );
+		//and comes back to them too, so that everyone agrees on the room
+		pick = alice.awaitMessage( NetProtocol.PICK );
+		assertNotNull( pick );
+		assertEquals( "2|MAGE", pick.getInt( NetProtocol.ID ) + "|" + pick.getString( NetProtocol.CLS ) );
+		//the name of a hero is tidied like any other text
+		alice.link.send( NetProtocol.msg( NetProtocol.PICK ).put( NetProtocol.CLS, "  MA\nGICIAN  " ) );
+		assertEquals( "2|MA GICIAN", await( () -> room.picks.size() < 2 ? null : room.picks.get( 1 ) ) );
+
+		//the host's own pick reaches the clients as well
+		Net.pick( "WARRIOR" );
+		assertEquals( "1|WARRIOR", await( () -> room.picks.size() < 3 ? null : room.picks.get( 2 ) ) );
+		assertEquals( "WARRIOR", Net.player( Net.HOST_ID ).cls );
 
 		alice.link.send( NetProtocol.msg( NetProtocol.CHAT ).put( "text", "  大家好\n第二行  " ) );
 		JSONObject chat = carol.awaitMessage( NetProtocol.CHAT );
@@ -226,12 +233,23 @@ public class NetTest {
 		assertEquals( "yo", chat.getString( "text" ) );
 		assertEquals( 2, room.chats.size() );
 
-		Net.sendPos( 3, 1, 77, "MAGE", 2 );
-		JSONObject hostPos = carol.awaitMessage( NetProtocol.POS );
-		assertNotNull( hostPos );
-		assertEquals( Net.HOST_ID, hostPos.getInt( "id" ) );
-		assertEquals( 77, hostPos.getInt( "cell" ) );
-		assertEquals( 3, hostPos.getInt( "depth" ) );
+		//game messages are handed on just as they were, and only reach who they are meant for
+		JSONObject order = new JSONObject().put( "t", "order" ).put( "cell", 40 );
+		alice.link.send( NetProtocol.game( order ) );
+		assertEquals( "2|" + order.toString(), await( () -> room.game.isEmpty() ? null : room.game.get( 0 ) ) );
+
+		assertTrue( Net.sendGame( 3, new JSONObject().put( "t", "frame" ).put( "time", 1.5 ) ) );
+		assertEquals( "frame", carol.awaitMessage( NetProtocol.GAME )
+				.getJSONObject( NetProtocol.PAYLOAD ).getString( "t" ) );
+		assertNull( "nothing meant for carol reached alice", alice.recent( NetProtocol.GAME ) );
+		assertFalse( "there is no player 99", Net.sendGame( 99, new JSONObject() ) );
+		assertFalse( "the host doesn't send to themself", Net.sendGame( Net.HOST_ID, new JSONObject() ) );
+
+		assertTrue( Net.broadcastGame( new JSONObject().put( "t", "frame" ) ).isEmpty() );
+		assertEquals( "frame", alice.awaitMessage( NetProtocol.GAME )
+				.getJSONObject( NetProtocol.PAYLOAD ).getString( "t" ) );
+		assertEquals( "frame", carol.awaitMessage( NetProtocol.GAME )
+				.getJSONObject( NetProtocol.PAYLOAD ).getString( "t" ) );
 
 		//leaving cleanly tells everyone else
 		alice.link.send( NetProtocol.msg( NetProtocol.BYE ) );
@@ -240,11 +258,59 @@ public class NetTest {
 		assertNotNull( left );
 		assertEquals( 2, left.getInt( "id" ) );
 		assertEquals( 2, Net.players().size() );
+		//whatever a leaving player says after their goodbye isn't listened to
+		alice.link.send( NetProtocol.game( new JSONObject().put( "t", "order" ) ) );
+		pump( 200 );
+		assertEquals( 1, room.game.size() );
 
 		//a client that just vanishes is treated the same way
 		carol.link.close( "vanished" );
 		assertEquals( 3, (int) await( () -> room.left.size() < 2 ? null : room.left.get( 1 ) ) );
 		assertEquals( 1, Net.players().size() );
+	}
+
+	@Test
+	public void aRoomStopsLettingPlayersInOnceTheRunHasBegun() throws Exception {
+		int port = freePort();
+		Recording room = new Recording();
+		Net.setListener( room );
+		assertTrue( Net.host( port, "host", VERSION, "seed" ) );
+		assertFalse( Net.started() );
+
+		Collector alice = connectClient( port );
+		alice.link.send( hello( "alice", VERSION, NetProtocol.VERSION ) );
+		assertNotNull( alice.awaitMessage( NetProtocol.WELCOME ) );
+
+		//until the run begins a hero can be picked, and picked again
+		Net.pick( "WARRIOR" );
+		Net.pick( "MAGE" );
+		assertEquals( "WARRIOR", alice.awaitMessage( NetProtocol.PICK ).getString( NetProtocol.CLS ) );
+		assertEquals( "MAGE", alice.awaitMessage( NetProtocol.PICK ).getString( NetProtocol.CLS ) );
+
+		Net.start();
+		assertTrue( Net.started() );
+
+		Collector late = connectClient( port );
+		late.link.send( hello( "late", VERSION, NetProtocol.VERSION ) );
+		JSONObject reject = late.awaitMessage( NetProtocol.REJECT );
+		assertNotNull( reject );
+		assertEquals( NetProtocol.R_STARTED, reject.getString( "reason" ) );
+		assertNotNull( late.awaitDisconnect() );
+		assertEquals( 2, Net.players().size() );
+		assertEquals( 1, room.joined.size() );
+
+		//the heroes are settled now, so nobody's pick is passed on any more
+		Net.pick( "ROGUE" );
+		pump( 200 );
+		assertEquals( "MAGE", Net.player( Net.HOST_ID ).cls );
+		assertEquals( 2, alice.count( NetProtocol.PICK ) );
+		assertEquals( 2, room.picks.size() );
+
+		//a fresh room lets players in again
+		Net.leave();
+		Net.setListener( room );
+		assertTrue( Net.host( port, "host", VERSION, "seed" ) );
+		assertFalse( Net.started() );
 	}
 
 	@Test
@@ -315,8 +381,8 @@ public class NetTest {
 			assertFalse( me.joinedAsHost != null || me.joinedAsGuest );
 
 			JSONArray everyone = new JSONArray()
-					.put( new JSONObject().put( "id", 1 ).put( "name", "host" ).put( "cls", "" ).put( "tier", 0 ) )
-					.put( new JSONObject().put( "id", 2 ).put( "name", "bob" ).put( "cls", "" ).put( "tier", 0 ) );
+					.put( new JSONObject().put( "id", 1 ).put( "name", "host" ).put( "cls", "MAGE" ) )
+					.put( new JSONObject().put( "id", 2 ).put( "name", "bob" ).put( "cls", "" ) );
 			hostLink.send( NetProtocol.msg( NetProtocol.WELCOME ).put( "id", 2 )
 					.put( "seed", "XYZ-XYZ-XYZ" ).put( "players", everyone ) );
 
@@ -325,32 +391,47 @@ public class NetTest {
 			assertEquals( Net.State.JOINED, Net.state() );
 			assertEquals( 2, Net.myId() );
 			assertEquals( 2, Net.players().size() );
+			//the heroes already picked in the room come with it
+			assertEquals( "MAGE", Net.player( 1 ).cls );
+			assertEquals( "", Net.player( 2 ).cls );
 
-			hostLink.send( NetProtocol.msg( NetProtocol.JOIN ).put( "id", 3 ).put( "name", "carol" )
-					.put( "cls", "MAGE" ).put( "tier", 1 ) );
+			hostLink.send( NetProtocol.msg( NetProtocol.JOIN ).put( "id", 3 ).put( "name", "carol" ).put( "cls", "MAGE" ) );
 			assertEquals( "carol", await( () -> me.joined.isEmpty() ? null : me.joined.get( 0 ).name ) );
+			assertEquals( "MAGE", me.joined.get( 0 ).cls );
 			assertEquals( 3, Net.players().size() );
 
-			hostLink.send( NetProtocol.msg( NetProtocol.POS ).put( "id", 3 ).put( "depth", 2 )
-					.put( "branch", 0 ).put( "cell", 15 ).put( "cls", "MAGE" ).put( "tier", 1 ) );
-			assertEquals( 15, (int) await( () -> me.positions.isEmpty() ? null : me.positions.get( 0 ).pos ) );
-			assertEquals( 2, me.positions.get( 0 ).depth );
-
-			hostLink.send( NetProtocol.msg( NetProtocol.ANIM ).put( "id", 3 ).put( "kind", "zap" ).put( "cell", 20 ) );
-			assertEquals( "3|zap|20", await( () -> me.anims.isEmpty() ? null : me.anims.get( 0 ) ) );
+			//a hero picked by anyone in the room is passed on
+			hostLink.send( NetProtocol.msg( NetProtocol.PICK ).put( "id", 3 ).put( "cls", "  ROGUE " ) );
+			assertEquals( "3|ROGUE", await( () -> me.picks.isEmpty() ? null : me.picks.get( 0 ) ) );
+			assertEquals( "ROGUE", Net.player( 3 ).cls );
 
 			hostLink.send( NetProtocol.msg( NetProtocol.CHAT ).put( "id", 3 ).put( "name", "carol" ).put( "text", "hi bob" ) );
 			assertEquals( "3|carol|hi bob", await( () -> me.chats.isEmpty() ? null : me.chats.get( 0 ) ) );
 
-			//messages from this player go to the host
-			Net.sendChat( "hello there" );
-			assertEquals( "hello there", host.awaitMessage( NetProtocol.CHAT ).getString( "text" ) );
-			Net.sendPos( 1, 0, 8, "WARRIOR", 1 );
-			JSONObject pos = host.awaitMessage( NetProtocol.POS );
-			assertEquals( 8, pos.getInt( "cell" ) );
-			assertEquals( "WARRIOR", pos.getString( "cls" ) );
-			Net.sendAnim( "attack", 9 );
-			assertEquals( 9, host.awaitMessage( NetProtocol.ANIM ).getInt( "cell" ) );
+			//messages from this player's game go to the host, and the host's come back the same way
+			JSONObject order = new JSONObject().put( "t", "order" ).put( "cell", 15 )
+					.put( "item", new JSONObject().put( "ref", 7 ) );
+			assertTrue( Net.sendGame( order ) );
+			assertEquals( order.toString(), host.awaitMessage( NetProtocol.GAME )
+					.getJSONObject( NetProtocol.PAYLOAD ).toString() );
+
+			//and so does their pick, which carries no id of its own
+			Net.pick( "WARRIOR" );
+			JSONObject picked = host.awaitMessage( NetProtocol.PICK );
+			assertEquals( "WARRIOR", picked.getString( NetProtocol.CLS ) );
+			assertFalse( picked.has( NetProtocol.ID ) );
+			//the host names the players, so the pick only counts once it comes back
+			assertEquals( "", Net.player( 2 ).cls );
+			hostLink.send( NetProtocol.msg( NetProtocol.PICK ).put( "id", 2 ).put( "cls", "WARRIOR" ) );
+			assertEquals( "2|WARRIOR", await( () -> me.picks.size() < 2 ? null : me.picks.get( 1 ) ) );
+			assertEquals( "WARRIOR", Net.player( 2 ).cls );
+
+			hostLink.send( NetProtocol.game( new JSONObject().put( "t", "frame" ).put( "time", 1.5 ) ) );
+			assertEquals( "1|frame", await( () -> me.game.isEmpty() ? null : me.game.get( 0 ) ) );
+			//an empty envelope holds nothing
+			hostLink.send( NetProtocol.msg( NetProtocol.GAME ) );
+			pump( 200 );
+			assertEquals( 1, me.game.size() );
 
 			hostLink.send( NetProtocol.msg( NetProtocol.LEAVE ).put( "id", 3 ) );
 			assertEquals( 3, (int) await( () -> me.left.isEmpty() ? null : me.left.get( 0 ) ) );
@@ -394,6 +475,26 @@ public class NetTest {
 				assertEquals( Net.State.OFFLINE, Net.state() );
 				assertEquals( 0, Net.players().size() );
 			}
+		}
+	}
+
+	@Test
+	public void aClientIsToldWhenAStartedRoomWontHaveThem() throws Exception {
+		try ( ServerSocket server = server( 0 ) ) {
+			Collector host = new Collector();
+			Future<NetLink> accepted = pool.submit( () -> new NetLink( server.accept(), host ) );
+
+			Recording me = new Recording();
+			Net.setListener( me );
+			assertTrue( Net.join( LOOPBACK + ":" + server.getLocalPort(), "bob", VERSION ) );
+
+			NetLink hostLink = accepted.get( TIMEOUT, TimeUnit.MILLISECONDS );
+			host.awaitMessage( NetProtocol.HELLO );
+			hostLink.send( NetProtocol.msg( NetProtocol.REJECT ).put( "reason", NetProtocol.R_STARTED ) );
+			hostLink.closeAfterSending( "started" );
+
+			assertEquals( NetProtocol.R_STARTED, await( () -> me.rejected ) );
+			assertEquals( Net.State.OFFLINE, Net.state() );
 		}
 	}
 
@@ -586,6 +687,17 @@ public class NetTest {
 			return null;
 		}
 
+		/** How many messages of the given type have arrived so far, read or not. */
+		int count( String type ) {
+			synchronized ( received ) {
+				int count = 0;
+				for ( JSONObject msg : received ) {
+					if ( type.equals( msg.optString( "t" ) ) ) count++;
+				}
+				return count;
+			}
+		}
+
 		JSONObject awaitAny() throws InterruptedException {
 			long deadline = System.currentTimeMillis() + TIMEOUT;
 			while ( System.currentTimeMillis() < deadline ) {
@@ -631,8 +743,8 @@ public class NetTest {
 		String lost;
 		final List<Net.Player> joined = Collections.synchronizedList( new ArrayList<>() );
 		final List<Integer> left = Collections.synchronizedList( new ArrayList<>() );
-		final List<Net.Player> positions = Collections.synchronizedList( new ArrayList<>() );
-		final List<String> anims = Collections.synchronizedList( new ArrayList<>() );
+		final List<String> picks = Collections.synchronizedList( new ArrayList<>() );
+		final List<String> game = Collections.synchronizedList( new ArrayList<>() );
 		final List<String> chats = Collections.synchronizedList( new ArrayList<>() );
 
 		@Override
@@ -653,18 +765,18 @@ public class NetTest {
 		}
 
 		@Override
+		public void onPlayerPick( int id, String cls ) {
+			picks.add( id + "|" + cls );
+		}
+
+		@Override
 		public void onPlayerLeave( int id ) {
 			left.add( id );
 		}
 
 		@Override
-		public void onPlayerPos( Net.Player player ) {
-			positions.add( player );
-		}
-
-		@Override
-		public void onPlayerAnim( int id, String kind, int cell ) {
-			anims.add( id + "|" + kind + "|" + cell );
+		public void onGame( int from, JSONObject msg ) {
+			game.add( from + "|" + msg.toString() );
 		}
 
 		@Override

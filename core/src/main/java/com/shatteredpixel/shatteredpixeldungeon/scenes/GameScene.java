@@ -79,7 +79,6 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.Room;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.secret.SecretRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
-import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.plants.Plant;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.DiscardedItemSprite;
@@ -616,9 +615,6 @@ public class GameScene extends PixelScene {
 		}
 		Camera.main.panTo(hero.center(), 2.5f);
 
-		//other players in a LAN room who are already on this floor
-		Lan.enteredLevel();
-
 		if (InterlevelScene.mode != InterlevelScene.Mode.NONE) {
 			if (Dungeon.depth == Statistics.deepestFloor
 					&& (InterlevelScene.mode == InterlevelScene.Mode.DESCEND || InterlevelScene.mode == InterlevelScene.Mode.FALL)) {
@@ -805,8 +801,6 @@ public class GameScene extends PixelScene {
 		Emitter.freezeEmitters = false;
 		
 		scene = null;
-		//the sprites for the other players belonged to this scene
-		Lan.leftLevel();
 		Badges.saveGlobal();
 		Journal.saveGlobal();
 		
@@ -1162,14 +1156,6 @@ public class GameScene extends PixelScene {
 					}
 				});
 			}
-		}
-	}
-
-	//sprites for other players in a LAN room, they are only pictures and aren't tied to any actor
-	public static void addLanSprite( CharSprite sprite ) {
-		if (scene != null) {
-			scene.mobs.add( sprite );
-			sortMobSprites();
 		}
 	}
 	
@@ -1787,8 +1773,6 @@ public class GameScene extends PixelScene {
 			tagDisappeared = false;
 			updateTags = true;
 		}
-		//covers moves that don't end with a walking animation, such as being teleported
-		Lan.announce();
 	}
 
 	public static void checkKeyHold(){

@@ -79,6 +79,21 @@ public class Bundle {
 		this.data = data;
 	}
 
+	//The two below let a bundle travel between players in a LAN room, in messages that are JSON too
+
+	/** The JSON this bundle is made of, to be put inside another one. */
+	public JSONObject toJson() {
+		return data;
+	}
+
+	/** A bundle around JSON that came from somewhere else, such as another player's game. */
+	public static Bundle wrap( Object data ) {
+		if ( !( data instanceof JSONObject ) ) {
+			throw new IllegalArgumentException( "not a bundle: " + data );
+		}
+		return new Bundle( (JSONObject) data );
+	}
+
 	public boolean isNull() {
 		return data == null;
 	}

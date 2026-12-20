@@ -236,6 +236,7 @@ public class WndLan extends Window {
 		return NetProtocol.R_VERSION.equals( reason ) ? NetProtocol.R_VERSION
 				: NetProtocol.R_PROTOCOL.equals( reason ) ? NetProtocol.R_PROTOCOL
 				: NetProtocol.R_FULL.equals( reason ) ? NetProtocol.R_FULL
+				: NetProtocol.R_STARTED.equals( reason ) ? NetProtocol.R_STARTED
 				: NetProtocol.R_CONNECT.equals( reason ) ? NetProtocol.R_CONNECT
 				: NetProtocol.R_TIMEOUT.equals( reason ) ? NetProtocol.R_TIMEOUT
 				: NetProtocol.R_DENIED.equals( reason ) ? NetProtocol.R_DENIED
@@ -263,8 +264,6 @@ public class WndLan extends Window {
 			list.append( "\n" ).append( Lan.playerName( player.id ) );
 			if ( player.id == me ) {
 				list.append( Messages.get( this, "you" ) );
-			} else if ( player.pos >= 0 ) {
-				list.append( Messages.get( this, "on_floor", player.depth ) );
 			}
 		}
 		return list.toString();

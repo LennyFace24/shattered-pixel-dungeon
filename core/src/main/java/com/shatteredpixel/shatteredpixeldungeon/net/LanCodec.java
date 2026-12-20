@@ -1,0 +1,249 @@
+/*
+ * Pixel Dungeon
+ * Copyright (C) 2012-2015 Oleg Dolya
+ *
+ * Shattered Pixel Dungeon
+ * Copyright (C) 2014-2026 Evan Debenham
+ *
+ * LAN multiplayer code
+ * Copyright (C) 2026 lennyface
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ */
+
+package com.shatteredpixel.shatteredpixeldungeon.net;
+
+import com.watabou.utils.Bundle;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+
+/**
+ * How game state travels between the players of a LAN room. The host is the only one running
+ * the game, so what the others see is the host's state: a floor arrives whole when it is
+ * entered, and after that only what changed.
+ *
+ * Bundles are the game's own save format. Nothing here needs a game to be running, which is
+ * what lets it be tried out in tests.
+ */
+public final class LanCodec {
+
+	private LanCodec() {}
+
+	// **********************
+	// *** Bundles ***
+	// **********************
+
+	/** A bundle as it goes inside a message, as plain JSON. */
+	public static JSONObject json( Bundle bundle ) {
+		return bundle.toJson();
+	}
+
+	/** The bundle in a message, or null if there is none there. */
+	public static Bundle bundle( JSONObject msg, String key ) {
+		Object data = msg.opt( key );
+		if ( !( data instanceof JSONObject ) ) return null;
+		return Bundle.wrap( data );
+	}
+
+	/** A bundle as small as it goes: zipped and written in plain text. For the rare big message. */
+	public static String zip( Bundle bundle ) {
+		String json = bundle.toJson().toString();
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream( json.length() / 2 );
+		try ( GZIPOutputStream zip = new GZIPOutputStream( bytes );
+		      Writer out = new OutputStreamWriter( zip, StandardCharsets.UTF_8 ) ) {
+			out.write( json );
+		} catch ( IOException e ) {
+			//writing to memory can't fail
+			throw new IllegalStateException( e );
+		}
+		return encode( bytes.toByteArray() );
+	}
+
+	/** What zip made. Throws an IOException if it isn't that. */
+	public static Bundle unzip( String text ) throws IOException {
+		try ( GZIPInputStream zip = new GZIPInputStream( new ByteArrayInputStream( decode( text ) ) );
+		      BufferedReader in = new BufferedReader( new InputStreamReader( zip, StandardCharsets.UTF_8 ) ) ) {
+			//line breaks only ever sit between tokens in JSON, so losing them loses nothing
+			StringBuilder json = new StringBuilder();
+			String line;
+			while ( ( line = in.readLine() ) != null ) json.append( line );
+			Object data;
+			try {
+				data = new JSONTokener( json.toString() ).nextValue();
+			} catch ( JSONException e ) {
+				throw new IOException( "not a bundle", e );
+			}
+			if ( !( data instanceof JSONObject ) ) throw new IOException( "not a bundle" );
+			return Bundle.wrap( data );
+		}
+	}
+
+	// **********************
+	// *** Base64 ***
+	// **********************
+
+	private static final char[] DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();
+	/** What each base64 character stands for, or -1. */
+	private static final int[] VALUES = new int[128];
+	static {
+		for ( int i = 0; i < VALUES.length; i++ ) VALUES[i] = -1;
+		for ( int i = 0; i < DIGITS.length; i++ ) VALUES[DIGITS[i]] = i;
+	}
+
+	/**
+	 * Bytes as base64 with padding, exactly as java.util.Base64 writes them. That class only
+	 * came to Android with API 26, and the game runs on 21.
+	 */
+	public static String encode( byte[] data ) {
+		StringBuilder out = new StringBuilder( ( data.length + 2 ) / 3 * 4 );
+		for ( int i = 0; i < data.length; i += 3 ) {
+			int left = data.length - i;
+			int first = data[i] & 0xff;
+			int second = left > 1 ? data[i + 1] & 0xff : 0;
+			int third = left > 2 ? data[i + 2] & 0xff : 0;
+			out.append( DIGITS[first >>> 2] );
+			out.append( DIGITS[( first & 3 ) << 4 | second >>> 4] );
+			out.append( left > 1 ? DIGITS[( second & 15 ) << 2 | third >>> 6] : '=' );
+			out.append( left > 2 ? DIGITS[third & 63] : '=' );
+		}
+		return out.toString();
+	}
+
+	/** The bytes behind such text. Throws IllegalArgumentException if it isn't base64. */
+	public static byte[] decode( String text ) {
+		//only the end can be padded
+		int end = text.length();
+		while ( end > 0 && text.charAt( end - 1 ) == '=' ) end--;
+
+		ByteArrayOutputStream out = new ByteArrayOutputStream( Math.max( 0, ( end - 1 ) * 3 / 4 + 1 ) );
+		int buffer = 0, bits = 0;
+		for ( int i = 0; i < end; i++ ) {
+			char c = text.charAt( i );
+			int value = c < VALUES.length ? VALUES[c] : -1;
+			if ( value < 0 ) throw new IllegalArgumentException( "not base64: '" + c + "'" );
+			buffer = buffer << 6 | value;
+			bits += 6;
+			if ( bits >= 8 ) {
+				bits -= 8;
+				out.write( buffer >>> bits & 0xff );
+			}
+		}
+		return out.toByteArray();
+	}
+
+	// **********************
+	// *** One yes or no per cell ***
+	// **********************
+
+	/** Eight cells to a byte, the first cell in the lowest bit of the first byte. */
+	public static String bits( boolean[] cells ) {
+		byte[] bytes = new byte[( cells.length + 7 ) / 8];
+		for ( int cell = 0; cell < cells.length; cell++ ) {
+			if ( cells[cell] ) bytes[cell >>> 3] |= (byte) ( 1 << ( cell & 7 ) );
+		}
+		return encode( bytes );
+	}
+
+	/** What bits made, for a map of the given length. Cells past the text are no. */
+	public static boolean[] bits( String text, int length ) {
+		byte[] bytes = decode( text );
+		boolean[] cells = new boolean[length];
+		for ( int cell = 0; cell < length && cell >>> 3 < bytes.length; cell++ ) {
+			cells[cell] = ( bytes[cell >>> 3] & 1 << ( cell & 7 ) ) != 0;
+		}
+		return cells;
+	}
+
+	// **********************
+	// *** What changed ***
+	// **********************
+
+	/**
+	 * The cells of the map whose value isn't what was last sent, as cell and value one after
+	 * the other. The last sent map is brought up to date along the way.
+	 */
+	public static JSONArray changes( int[] now, int[] sent ) {
+		JSONArray changes = new JSONArray();
+		for ( int cell = 0; cell < now.length; cell++ ) {
+			if ( now[cell] == sent[cell] ) continue;
+			changes.put( cell ).put( now[cell] );
+			sent[cell] = now[cell];
+		}
+		return changes;
+	}
+
+	/** Puts such changes into a map, and tells which cells they were, so that just those get redrawn. */
+	public static ArrayList<Integer> apply( int[] map, JSONArray changes ) {
+		ArrayList<Integer> cells = new ArrayList<>();
+		for ( int i = 0; i + 1 < changes.length(); i += 2 ) {
+			int cell = changes.optInt( i, -1 );
+			if ( cell < 0 || cell >= map.length ) continue;
+			map[cell] = changes.optInt( i + 1, map[cell] );
+			cells.add( cell );
+		}
+		return cells;
+	}
+
+	/**
+	 * What was last sent of a set of things that each have an id and a text that changes
+	 * whenever they do, so that the next time round only what is new or different gets sent.
+	 */
+	public static final class Sent {
+
+		private final HashMap<Integer, String> last = new HashMap<>();
+
+		/** True if this isn't what was last sent for that id, including if nothing ever was. */
+		public boolean differs( int id, String text ) {
+			String was = last.get( id );
+			return was == null || !was.equals( text );
+		}
+
+		/** Takes note of what went out for that id. */
+		public void sent( int id, String text ) {
+			last.put( id, text );
+		}
+
+		/** The ids that went out before but aren't around any more, and shouldn't be shown either. */
+		public ArrayList<Integer> gone( Collection<Integer> around ) {
+			ArrayList<Integer> gone = new ArrayList<>();
+			for ( int id : last.keySet() ) {
+				if ( !around.contains( id ) ) gone.add( id );
+			}
+			last.keySet().removeAll( gone );
+			return gone;
+		}
+
+		/** Forgets everything, as when a new floor makes all of it out of date. */
+		public void clear() {
+			last.clear();
+		}
+	}
+}
