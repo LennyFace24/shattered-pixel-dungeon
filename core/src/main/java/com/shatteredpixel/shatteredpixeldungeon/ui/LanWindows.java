@@ -102,7 +102,7 @@ public final class LanWindows {
 		Net.sendGame( player, describe( one ) );
 	}
 
-	/** What a player did on the window kept for them: pressed something in it, stepped back, or put it away. */
+	/** What a player did on the window kept for them: pressed something in it, or put it away. */
 	public static void click( int player, Hero hero, JSONObject msg ) {
 		Kept one = kept.get( msg.optInt( LanCodec.WIN, 0 ) );
 		//nobody has any say in it but whoever's it is, and nobody who is out of the game
@@ -110,8 +110,6 @@ public final class LanWindows {
 
 		if ( msg.optBoolean( LanCodec.GONE, false ) ) {
 			one.window.hide();
-		} else if ( msg.optBoolean( LanCodec.BACK, false ) ) {
-			one.window.onBackPressed();
 		} else {
 			Button button = one.buttons.get( msg.optInt( NetProtocol.ID, 0 ) );
 			if ( button == null ) return;
