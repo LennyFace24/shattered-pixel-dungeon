@@ -1793,8 +1793,9 @@ public class Hero extends Char {
 			}
 		}
 
+		//the quickslots aim for whoever the player's own hero runs into
 		Char lastTarget = QuickSlotButton.lastTarget;
-		if (target != null && (lastTarget == null ||
+		if (this == Party.local() && target != null && (lastTarget == null ||
 							!lastTarget.isAlive() || !lastTarget.isActive() ||
 							lastTarget.alignment == Alignment.ALLY ||
 							!fieldOfView[lastTarget.pos])){
@@ -2481,9 +2482,12 @@ public class Hero extends Char {
 	
 	@Override
 	public void onMotionComplete() {
-		GameScene.checkKeyHold();
-		//lets the other players in a LAN room see each step of a longer walk, but only of the player's own hero
-		if (this == Party.local()) Lan.announce();
+		//a held movement key and the others in a LAN room are the player's own hero's business
+		if (this == Party.local()) {
+			GameScene.checkKeyHold();
+			//lets the other players see each step of a longer walk
+			Lan.announce();
+		}
 	}
 	
 	@Override

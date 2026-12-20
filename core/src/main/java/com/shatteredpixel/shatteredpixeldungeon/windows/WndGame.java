@@ -26,7 +26,6 @@ import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroBot;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
@@ -86,7 +85,7 @@ public class WndGame extends Window {
 		}
 
 		//a companion played by the computer, to see what a party is like before there is anyone else to play with
-		if (Dungeon.hero != null && Party.anyAlive()) {
+		if (Dungeon.hero != null && Dungeon.hero.isAlive()) {
 			addButton( curBtn = new RedButton( Messages.get(this, "add_bot") ) {
 				@Override
 				protected void onClick() {

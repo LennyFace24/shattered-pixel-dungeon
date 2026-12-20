@@ -22,6 +22,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.ui;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.SPDAction;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
@@ -162,6 +163,8 @@ public class ActionIndicator extends Tag {
 	}
 
 	public static void setAction(Action action){
+		//the indicator shows the player's own hero's action, so a companion's buffs stay off it
+		if (Dungeon.hero != Party.local()) return;
 		synchronized (ActionIndicator.class) {
 			ActionIndicator.action = action;
 			refresh();
