@@ -2312,7 +2312,13 @@ public class Hero extends Char {
 			ready = false;
 			dropBelongings();
 		} else {
-			reallyDie( cause );
+			//the run ends with the player's own hero, whoever was the last to fall
+			Hero local = Party.local();
+			if (local == null || local == this) {
+				reallyDie( cause );
+			} else {
+				Dungeon.asHero( local, () -> reallyDie( cause ) );
+			}
 		}
 	}
 	

@@ -805,8 +805,8 @@ public class Dungeon {
 	}
 	
 	public static void saveAll() throws IOException {
-		//the run carries on as long as anyone in the party is still going
-		if (hero != null && (Party.anyAlive() || WndResurrect.instance != null)) {
+		//the run carries on as long as the player's own hero or anyone else in the party is still going
+		if (hero != null && (hero.isAlive() || Party.anyAlive() || WndResurrect.instance != null)) {
 			
 			Actor.fixTime();
 			updateLevelExplored();
