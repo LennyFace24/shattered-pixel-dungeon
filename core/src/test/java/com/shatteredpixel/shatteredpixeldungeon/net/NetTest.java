@@ -313,8 +313,12 @@ public class NetTest {
 		back.link.send( hello( "back", VERSION, NetProtocol.VERSION ) );
 		assertNotNull( back.awaitMessage( NetProtocol.WELCOME ) );
 
-		//a fresh room lets players in again
+		//and when it is closed everyone is let out of it, before a fresh room takes its place
 		Net.leave();
+		assertNotNull( alice.awaitDisconnect() );
+		assertNotNull( back.awaitDisconnect() );
+
+		//a fresh room lets players in again
 		Net.setListener( room );
 		assertTrue( Net.host( port, "host", VERSION, "seed" ) );
 		assertFalse( Net.started() );

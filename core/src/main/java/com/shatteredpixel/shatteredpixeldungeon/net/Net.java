@@ -209,14 +209,27 @@ public class Net {
 	public static synchronized boolean host( int port, String name, int versionCode, String seed ) {
 		if ( state != State.OFFLINE ) leave();
 
-		ServerSocket socket;
-		try {
-			socket = new ServerSocket();
-			socket.setReuseAddress( true );
-			socket.bind( new InetSocketAddress( port ) );
-		} catch ( IOException e ) {
-			return false;
+		//a port only just let go of, as when a room is opened again right after one closed,
+		//may still be settling: it gets a moment, but no longer than that
+		ServerSocket socket = null;
+		for ( int attempt = 0; attempt < 6 && socket == null; attempt++ ) {
+			if ( attempt > 0 ) {
+				try {
+					Thread.sleep( 100 );
+				} catch ( InterruptedException e ) {
+					Thread.currentThread().interrupt();
+					return false;
+				}
+			}
+			try {
+				socket = new ServerSocket();
+				socket.setReuseAddress( true );
+				socket.bind( new InetSocketAddress( port ) );
+			} catch ( IOException e ) {
+				socket = null;
+			}
 		}
+		if ( socket == null ) return false;
 
 		server = socket;
 		roomVersion = versionCode;
