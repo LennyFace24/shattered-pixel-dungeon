@@ -143,6 +143,8 @@ public final class LanCodec {
 	public static final String TALENT = "talent";
 	public static final String REST   = "rest";
 	public static final String SEARCH = "search";
+/** Word from a player that the floor is on their screen, from when changes to it can go out to them. */
+	public static final String READ   = "read";
 	/** What a thing is to be used as: the name of one of its actions. */
 	public static final String ACTION = "action";
 	/** Whether to go on resting until something comes up. */

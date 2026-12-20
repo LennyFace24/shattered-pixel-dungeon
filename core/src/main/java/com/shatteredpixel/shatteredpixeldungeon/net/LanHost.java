@@ -113,7 +113,15 @@ public final class LanHost {
 	private static int energySent = Integer.MIN_VALUE;
 	private static boolean lockedKnown;
 	private static boolean lockedSent;
+
 	private static float untilFrame;
+
+	//how long the changes to a floor wait, at most, for everyone to have read it back
+	private static final float READ_BY = 20f;
+	/** Whoever is still reading the floor back, and so can't be told yet what changes on it. */
+	private static final HashSet<Integer> reading = new HashSet<>();
+	private static float untilRead;
+	private static boolean holding;
 
 	//what was seen on the floor since the last frame: swings, and texts floating over characters
 	private static final ArrayList<JSONObject> acts = new ArrayList<>();
@@ -209,6 +217,8 @@ public final class LanHost {
 		active = false;
 		showing = false;
 		heroesGiven = false;
+		holding = false;
+		reading.clear();
 		owners.clear();
 		classes.clear();
 		waiting.clear();
@@ -236,6 +246,14 @@ public final class LanHost {
 			giveHeroes();
 		}
 		sendLevel();
+		//nothing more goes out until each of them has the floor on screen: whatever went before
+		//they had it would be lost on them, and what changed would never be said again
+		reading.clear();
+		for ( Net.Player player : Net.players() ) {
+			if ( player.id != Net.HOST_ID && heroOf( player.id ) != null ) reading.add( player.id );
+		}
+		untilRead = READ_BY;
+		holding = !reading.isEmpty();
 		untilFrame = 0;
 	}
 
@@ -245,7 +263,21 @@ public final class LanHost {
 		floorGone();
 	}
 
+	/** The floor is gone, and nothing of it is shown or waited for any more. */
 	private static void floorGone() {
+		forget();
+		//whatever the game was waiting for a player to pick belonged to the floor before
+		targets.clear();
+		picks.clear();
+		asks.clear();
+		LanWindows.close();
+		synchronized ( acts ) {
+			acts.clear();
+		}
+	}
+
+	/** Nothing of the floor counts as having been sent, so that the next frame tells all of it. */
+	private static void forget() {
 		chars.clear();
 		heroes.clear();
 		heaps.clear();
@@ -260,14 +292,6 @@ public final class LanHost {
 		goldSent = Integer.MIN_VALUE;
 		energySent = Integer.MIN_VALUE;
 		lockedKnown = false;
-		//whatever the game was waiting for a player to pick belonged to the floor before
-		targets.clear();
-		picks.clear();
-		asks.clear();
-		LanWindows.close();
-		synchronized ( acts ) {
-			acts.clear();
-		}
 	}
 
 	private static void giveHeroes() {
@@ -351,6 +375,18 @@ public final class LanHost {
 		LanWindows.update();
 		LanWindows.sweep();
 
+		//nothing of the floor goes out until everyone has read it back, or has had long enough to
+		if ( holding ) {
+			if ( !reading.isEmpty() && untilRead > 0 ) {
+				untilRead -= elapsed;
+				return;
+			}
+			holding = false;
+			//so that the next frame tells all of it, whatever went on in the meantime
+			forget();
+			untilFrame = 0;
+		}
+
 		untilFrame -= elapsed;
 		if ( untilFrame > 0 ) return;
 		untilFrame = FRAME_EVERY;
@@ -360,7 +396,7 @@ public final class LanHost {
 	/** Tells everyone else what changed on the floor since they were last told. */
 	public static void frame() {
 		Level level = Dungeon.level;
-		if ( !showing || !Net.isHost() || level == null || Party.local() == null ) return;
+		if ( holding || !showing || !Net.isHost() || level == null || Party.local() == null ) return;
 
 		//the floor is explored through everyone's eyes, wherever they stand
 		for ( Hero other : Party.others() ) {
@@ -372,6 +408,8 @@ public final class LanHost {
 				.put( LanCodec.GOLD, Dungeon.gold )
 				.put( LanCodec.ENERGY, Dungeon.energy );
 
+		//nothing of the map counts as sent until there was one, which is when all of it goes out
+		if ( mapSent == null || mapSent.length != level.length() ) mapSent = new int[level.length()];
 		JSONArray map = LanCodec.changes( level.map, mapSent );
 		if ( map.length() > 0 ) frame.put( LanCodec.MAP, map );
 		String visited = LanCodec.bits( level.visited );
@@ -531,6 +569,12 @@ public final class LanHost {
 	 * is done that the game wouldn't let them do on their own screen, whatever is sent.
 	 */
 	public static void order( int from, JSONObject msg ) {
+		//word that a player has the floor on screen, from when changes to it can go out to them
+		if ( LanCodec.READ.equals( msg.optString( LanCodec.KIND, "" ) ) ) {
+			reading.remove( Integer.valueOf( from ) );
+			return;
+		}
+
 		Level level = Dungeon.level;
 		Hero hero = heroOf( from );
 		if ( !showing || !Net.isHost() || level == null || hero == null || !hero.isAlive() ) return;
@@ -681,6 +725,8 @@ public final class LanHost {
 		if ( !active ) return;
 		Net.broadcastGame( LanCodec.msg( LanCodec.NOTE ).put( LanCodec.REASON, OVER ).put( LanCodec.WON, won ) );
 		end();
+		//and the room is somewhere to join again, for another run
+		Net.reopen();
 	}
 
 	/**
@@ -693,6 +739,7 @@ public final class LanHost {
 		CellSelector.Listener listener = targets.remove( id );
 		WndBag.ItemSelector selector = picks.remove( id );
 		asks.remove( id );
+		reading.remove( Integer.valueOf( player ) );
 		Hero hero = heroOf( player );
 		if ( hero != null && hero.isAlive() ) {
 			Dungeon.asHero( hero, () -> {

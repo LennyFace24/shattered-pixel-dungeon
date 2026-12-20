@@ -135,6 +135,7 @@ public class Lan implements Net.Listener {
 	/** Called once a dungeon is on screen, such as after arriving on a new floor. */
 	public static void enteredLevel() {
 		LanHost.enteredLevel();
+		LanMirror.enteredLevel();
 	}
 
 	/** Called just before the dungeon scene goes away. */

@@ -310,12 +310,18 @@ public final class LanMirror {
 
 		defaultQuickslots();
 
-		//and whatever changed since the host sent it
+		//whatever came in meanwhile is let go of: the host holds back its changes until the floor is on screen
 		synchronized ( late ) {
-			while ( !late.isEmpty() ) applyFrame( late.remove( 0 ) );
+			late.clear();
 			reading = false;
-			loaded = true;
 		}
+	}
+
+	/** The host's floor is on this screen from now on, and the host is told, so that it can be kept up to date. */
+	public static void enteredLevel() {
+		if ( !active ) return;
+		loaded = true;
+		Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.READ ) );
 	}
 
 	/** Nobody in the host's game is this player, so there is nothing for them to see here. */

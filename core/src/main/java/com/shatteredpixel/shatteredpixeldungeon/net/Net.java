@@ -343,6 +343,11 @@ public class Net {
 		started = true;
 	}
 
+	/** Lets newcomers into the room again, as when the run that began in it is over. */
+	public static synchronized void reopen() {
+		started = false;
+	}
+
 	public static synchronized void setListener( Listener listener ) {
 		Net.listener = listener;
 	}

@@ -306,6 +306,13 @@ public class NetTest {
 		assertEquals( 2, alice.count( NetProtocol.PICK ) );
 		assertEquals( 2, room.picks.size() );
 
+		//once the run is over the same room lets players in again
+		Net.reopen();
+		assertFalse( Net.started() );
+		Collector back = connectClient( port );
+		back.link.send( hello( "back", VERSION, NetProtocol.VERSION ) );
+		assertNotNull( back.awaitMessage( NetProtocol.WELCOME ) );
+
 		//a fresh room lets players in again
 		Net.leave();
 		Net.setListener( room );

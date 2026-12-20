@@ -170,6 +170,16 @@ public class WndLan extends Window {
 		float y = status.bottom() + MARGIN;
 
 		boolean inRoom = state == Net.State.HOSTING || state == Net.State.JOINED;
+		//the host is the only one whose address anyone needs
+		boolean hosting = state == Net.State.HOSTING;
+		//once the run is on there is nothing left to pick or to begin
+		boolean running = Lan.hosting() || Lan.mirroring();
+
+		//only the buttons with anything to do are shown
+		for ( RedButton button : new RedButton[]{ btnHost, btnJoin, btnPick, btnStart, btnChat, btnLeave } ) {
+			button.visible = button.active = false;
+		}
+
 		players.visible = players.active = inRoom;
 		if ( inRoom ) {
 			players.text( playerList() );
@@ -177,39 +187,43 @@ public class WndLan extends Window {
 			y = players.bottom() + MARGIN;
 		}
 
-		//the host is the only one whose address anyone needs
-		boolean hosting = state == Net.State.HOSTING;
-		address.visible = address.active = hosting;
-		if ( hosting ) {
-			address.text( Messages.get( this, "address" ) + "\n" + hostAddresses() );
-			address.setPos( MARGIN, y );
-			y = address.bottom() + MARGIN;
-		}
-
 		if ( state == Net.State.OFFLINE ) {
 			placeRow( btnHost, btnJoin, y );
 		} else if ( inRoom ) {
-			placeRow( btnPick, hosting ? btnStart : null, y );
-			y += BTN_HEIGHT + MARGIN;
-			placeRow( btnChat, btnLeave, y );
+			if ( running ) {
+				//only the room is left to talk in or to leave
+				placeRow( btnChat, btnLeave, y );
+			} else {
+				//a hero is picked here, and the run is begun by the host
+				placeRow( btnPick, hosting ? btnStart : null, y );
+				y += BTN_HEIGHT + MARGIN;
+				placeRow( btnChat, btnLeave, y );
+			}
 		} else {
 			//still connecting, so all there is to do is give up
 			placeRow( btnLeave, null, y );
 		}
 		y += BTN_HEIGHT;
 
+		//under everything there is to press, so that it is reached even where the window doesn't fit
+		address.visible = address.active = hosting;
+		if ( hosting ) {
+			address.text( Messages.get( this, "address" ) + "\n" + hostAddresses() );
+			address.setPos( MARGIN, y + MARGIN );
+			y = address.bottom();
+		}
+
 		resize( WIDTH, (int) (y + MARGIN) );
 	}
 
-	/** Lays out up to two buttons on one row, and hides the buttons that aren't on it. */
+	/** Lays out up to two buttons on one row, and shows them. Whatever else the window shows stays as it is. */
 	private void placeRow( RedButton left, RedButton right, float y ) {
-		for ( RedButton button : new RedButton[]{ btnHost, btnJoin, btnPick, btnStart, btnChat, btnLeave } ) {
-			button.visible = button.active = button == left || button == right;
-		}
+		left.visible = left.active = true;
 		if ( right == null ) {
 			left.setRect( 0, y, WIDTH, BTN_HEIGHT );
 		} else {
 			left.setRect( 0, y, (WIDTH - MARGIN) / 2, BTN_HEIGHT );
+			right.visible = right.active = true;
 			right.setRect( left.right() + MARGIN, y, WIDTH - left.right() - MARGIN, BTN_HEIGHT );
 		}
 	}
@@ -265,6 +279,8 @@ public class WndLan extends Window {
 	private String hostAddresses() {
 		List<String> addresses = NetProtocol.localAddresses( Lan.hostPort() );
 		if ( addresses.isEmpty() ) return Messages.get( this, "address_none" );
+		//a few are enough to find one that works, and the window has only so much room
+		if ( addresses.size() > 4 ) addresses = addresses.subList( 0, 4 );
 		StringBuilder list = new StringBuilder();
 		for ( String entry : addresses ) {
 			if ( list.length() > 0 ) list.append( "\n" );
@@ -286,8 +302,10 @@ public class WndLan extends Window {
 			//the hero they play the run with, or that they haven't picked one yet
 			list.append( ": " ).append( heroTitle( player.cls ) );
 		}
-		//everyone but the host is waiting for the host to begin
-		if ( !Net.isHost() ) {
+		if ( Lan.hosting() || Lan.mirroring() ) {
+			list.append( "\n\n" ).append( Messages.get( this, "running" ) );
+		} else if ( !Net.isHost() ) {
+			//everyone but the host is waiting for the host to begin
 			list.append( "\n\n" ).append( Messages.get( this, "waiting" ) );
 		}
 		return list.toString();
