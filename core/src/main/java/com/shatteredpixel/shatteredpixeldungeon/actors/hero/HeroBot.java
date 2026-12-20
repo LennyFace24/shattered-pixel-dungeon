@@ -39,6 +39,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.utils.PathFinder;
@@ -89,7 +90,8 @@ public final class HeroBot {
 
 	/** Called every frame by the game scene, with the logic lock held. */
 	public static void tick( float elapsed ) {
-		if (Dungeon.level == null) return;
+		//where there is only a picture of the game, the host's machine does all the thinking
+		if (Dungeon.level == null || Lan.mirroring()) return;
 
 		delay -= elapsed;
 		if (delay > 0) return;

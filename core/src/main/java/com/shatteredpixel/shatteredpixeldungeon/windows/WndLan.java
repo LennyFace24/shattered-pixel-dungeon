@@ -24,6 +24,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.windows;
 
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.net.Net;
@@ -41,7 +42,7 @@ import java.util.List;
 
 /**
  * The LAN room. It follows the room's state: creating or joining a room, then the list of
- * players once one has been entered.
+ * players and their heroes once one has been entered.
  */
 public class WndLan extends Window {
 
@@ -56,13 +57,13 @@ public class WndLan extends Window {
 
 	private final RedButton btnHost;
 	private final RedButton btnJoin;
+	private final RedButton btnPick;
 	private final RedButton btnStart;
 	private final RedButton btnChat;
 	private final RedButton btnLeave;
 
-	/** The room state and number of players the window was last laid out for. */
-	private Net.State shownState;
-	private int shownPlayers = -1;
+	/** The room's state, its players and their heroes the window was last laid out for. */
+	private String shownRoom = "";
 
 	public WndLan() {
 		super();
@@ -100,10 +101,19 @@ public class WndLan extends Window {
 		};
 		add( btnJoin );
 
+		btnPick = new RedButton( Messages.get( this, "pick" ) ) {
+			@Override
+			protected void onClick() {
+				pickHero();
+			}
+		};
+		btnPick.icon( Icons.get( HeroClass.WARRIOR ) );
+		add( btnPick );
+
+		//only the host's, as it begins the run for everyone in the room
 		btnStart = new RedButton( Messages.get( this, "start" ) ) {
 			@Override
 			protected void onClick() {
-				hide();
 				Lan.startGame();
 			}
 		};
@@ -138,15 +148,14 @@ public class WndLan extends Window {
 	public void update() {
 		super.update();
 
-		Net.State state = Net.state();
-		if ( state != shownState || Net.players().size() != shownPlayers ) layout();
+		//heroes get picked while the window is open, and the host's own may be picked for them
+		if ( !room().equals( shownRoom ) ) layout();
 	}
 
 	/** Rebuilds the window for the room's current state. */
 	private void layout() {
 		Net.State state = Net.state();
-		shownState = state;
-		shownPlayers = Net.players().size();
+		shownRoom = room();
 
 		boolean failed = state == Net.State.OFFLINE
 				&& ( Lan.lastReject() != null || Lan.lastLost() != null );
@@ -180,7 +189,7 @@ public class WndLan extends Window {
 		if ( state == Net.State.OFFLINE ) {
 			placeRow( btnHost, btnJoin, y );
 		} else if ( inRoom ) {
-			placeRow( btnStart, null, y );
+			placeRow( btnPick, hosting ? btnStart : null, y );
 			y += BTN_HEIGHT + MARGIN;
 			placeRow( btnChat, btnLeave, y );
 		} else {
@@ -194,7 +203,7 @@ public class WndLan extends Window {
 
 	/** Lays out up to two buttons on one row, and hides the buttons that aren't on it. */
 	private void placeRow( RedButton left, RedButton right, float y ) {
-		for ( RedButton button : new RedButton[]{ btnHost, btnJoin, btnStart, btnChat, btnLeave } ) {
+		for ( RedButton button : new RedButton[]{ btnHost, btnJoin, btnPick, btnStart, btnChat, btnLeave } ) {
 			button.visible = button.active = button == left || button == right;
 		}
 		if ( right == null ) {
@@ -203,6 +212,15 @@ public class WndLan extends Window {
 			left.setRect( 0, y, (WIDTH - MARGIN) / 2, BTN_HEIGHT );
 			right.setRect( left.right() + MARGIN, y, WIDTH - left.right() - MARGIN, BTN_HEIGHT );
 		}
+	}
+
+	/** What the window shows: the room's state, and who is in it with which hero. */
+	private static String room() {
+		StringBuilder room = new StringBuilder( Net.state().name() );
+		for ( Net.Player player : Net.players() ) {
+			room.append( ' ' ).append( player.id ).append( '=' ).append( player.cls );
+		}
+		return room.toString();
 	}
 
 	private String statusText( Net.State state ) {
@@ -265,8 +283,37 @@ public class WndLan extends Window {
 			if ( player.id == me ) {
 				list.append( Messages.get( this, "you" ) );
 			}
+			//the hero they play the run with, or that they haven't picked one yet
+			list.append( ": " ).append( heroTitle( player.cls ) );
+		}
+		//everyone but the host is waiting for the host to begin
+		if ( !Net.isHost() ) {
+			list.append( "\n\n" ).append( Messages.get( this, "waiting" ) );
 		}
 		return list.toString();
+	}
+
+	/** The title of the hero class picked, by its name as it travels, or that it is none. */
+	private static String heroTitle( String name ) {
+		for ( HeroClass cls : HeroClass.values() ) {
+			if ( cls.name().equals( name ) ) return cls.title();
+		}
+		return Messages.get( WndLan.class, "no_hero" );
+	}
+
+	/** The heroes a run can be played with, one of which is this player's. */
+	private void pickHero() {
+		final HeroClass[] classes = HeroClass.values();
+		String[] names = new String[classes.length];
+		for ( int i = 0; i < classes.length; i++ ) {
+			names[i] = classes[i].title();
+		}
+		Lan.showWindow( new WndOptions( Messages.get( this, "pick_title" ), Messages.get( this, "pick_desc" ), names ) {
+			@Override
+			protected void onSelect( int index ) {
+				Net.pick( classes[index].name() );
+			}
+		} );
 	}
 
 	private void promptForPort() {

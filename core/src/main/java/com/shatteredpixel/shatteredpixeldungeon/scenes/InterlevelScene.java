@@ -42,6 +42,8 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.SpecialRoom;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanMirror;
 import com.shatteredpixel.shatteredpixeldungeon.ui.GameLog;
 import com.shatteredpixel.shatteredpixeldungeon.ui.IconButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
@@ -79,7 +81,10 @@ public class InterlevelScene extends PixelScene {
 	private static float fadeTime;
 	
 	public enum Mode {
-		DESCEND, ASCEND, CONTINUE, RESURRECT, RETURN, FALL, RESET, NONE
+		DESCEND, ASCEND, CONTINUE, RESURRECT, RETURN, FALL, RESET,
+		/** The host of a LAN room entered another floor, and this machine follows along. */
+		MIRROR,
+		NONE
 	}
 	public static Mode mode;
 
@@ -441,6 +446,9 @@ public class InterlevelScene extends PixelScene {
 							case RESET:
 								reset();
 								break;
+						case MIRROR:
+							LanMirror.load();
+							break;
 						}
 						
 					} catch (Exception e) {
@@ -570,6 +578,8 @@ public class InterlevelScene extends PixelScene {
 				add( new WndError( errorMsg ) {
 					public void onBackPressed() {
 						super.onBackPressed();
+						//without the host's floor there is no game to be had in this room
+						if (mode == Mode.MIRROR) Lan.leavingRun();
 						Game.switchScene( StartScene.class );
 					}
 				} );

@@ -79,6 +79,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.Room;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.secret.SecretRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.plants.Plant;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.DiscardedItemSprite;
@@ -601,10 +602,13 @@ public class GameScene extends PixelScene {
 			Dungeon.droppedItems.remove( Dungeon.depth );
 		}
 
+		//the host of a LAN room tells the others what this floor is like
+		Lan.enteredLevel();
+
 		Dungeon.hero.next();
 
 		switch (InterlevelScene.mode){
-			case FALL: case DESCEND: case CONTINUE:
+			case FALL: case DESCEND: case CONTINUE: case MIRROR:
 				Camera.main.snapTo(hero.center().x, hero.center().y - DungeonTilemap.SIZE * (defaultZoom/Camera.main.zoom));
 				break;
 			case ASCEND:
@@ -617,7 +621,8 @@ public class GameScene extends PixelScene {
 
 		if (InterlevelScene.mode != InterlevelScene.Mode.NONE) {
 			if (Dungeon.depth == Statistics.deepestFloor
-					&& (InterlevelScene.mode == InterlevelScene.Mode.DESCEND || InterlevelScene.mode == InterlevelScene.Mode.FALL)) {
+					&& (InterlevelScene.mode == InterlevelScene.Mode.DESCEND || InterlevelScene.mode == InterlevelScene.Mode.FALL
+					|| InterlevelScene.mode == InterlevelScene.Mode.MIRROR)) {
 				GLog.h(Messages.get(this, "descend"), Dungeon.depth);
 				Sample.INSTANCE.play(Assets.Sounds.DESCEND);
 				
@@ -834,6 +839,9 @@ public class GameScene extends PixelScene {
 	
 	@Override
 	public void onPause() {
+		//there is nothing of this machine's own to save while it only shows the host's run
+		if (Lan.mirroring()) return;
+
 		//the logic lock is taken first and held throughout, as it keeps any actor from being in the
 		//middle of a turn while the game is being written out. This scene's own monitor is left
 		//alone on purpose: waiting for the actor thread must not happen while holding it.
@@ -904,7 +912,8 @@ public class GameScene extends PixelScene {
 		//the world goes on as long as anyone in the party is still going. While a hero has something
 		//queued it is woken every frame even where it stands on an actor, so that it can never be
 		//left standing on one that nobody is going to call next() on
-		if ((!Actor.processing() || Party.anyBusy()) && Party.anyAlive()) {
+		//and never at someone who only shows the host's run, where it would be a second game going on
+		if (!Lan.mirroring() && (!Actor.processing() || Party.anyBusy()) && Party.anyAlive()) {
 			if (actorThread == null || !actorThread.isAlive()) {
 				
 				actorThread = new Thread() {

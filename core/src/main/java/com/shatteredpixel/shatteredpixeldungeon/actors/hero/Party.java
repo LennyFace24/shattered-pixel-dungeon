@@ -42,6 +42,8 @@ public final class Party {
 
 	public static final int MAX_SIZE = 4;
 
+	/** The key the party is stored under in a run: the hero in the lead, and all the others. */
+	public static final String HERO = "hero";
 	private static final String OTHERS = "others";
 
 	private static final List<Hero> heroes = new CopyOnWriteArrayList<>();
@@ -136,11 +138,18 @@ public final class Party {
 		return false;
 	}
 
+	/** The whole party, with the player's own hero in the lead. */
 	public static void storeInBundle( Bundle bundle ) {
+		storeInBundle( bundle, local() );
+	}
+
+	/** The whole party with the given hero in the lead, whoever plays them. */
+	public static void storeInBundle( Bundle bundle, Hero lead ) {
 		ArrayList<Hero> others = new ArrayList<>();
-		for (int i = 1; i < heroes.size(); i++) {
-			others.add( heroes.get( i ) );
+		for (Hero hero : heroes) {
+			if (hero != lead) others.add( hero );
 		}
+		bundle.put( HERO, lead );
 		bundle.put( OTHERS, others );
 	}
 

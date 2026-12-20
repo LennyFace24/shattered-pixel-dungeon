@@ -83,6 +83,7 @@ public class ShatteredPixelDungeon extends Game {
 		LogicLock.with( () -> {
 			//network messages are always handled on the render thread, before anything else in the frame
 			Net.update();
+			Lan.update();
 			super.step();
 		} );
 	}

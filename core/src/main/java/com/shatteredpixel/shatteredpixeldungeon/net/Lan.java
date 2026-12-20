@@ -31,7 +31,6 @@ import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
-import com.shatteredpixel.shatteredpixeldungeon.scenes.HeroSelectScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.TitleScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.ActionIndicator;
@@ -50,8 +49,9 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 
 /**
- * Connects the LAN room to the game: the room's shared seed, the chat log, and starting a
- * run in it. Everything here runs on the render thread, except for the methods that say
+ * Connects the LAN room to the game: the room's shared seed, the chat log, and the run that
+ * is played in it, by the host for everyone (see LanHost) or as the host's picture of it (see
+ * LanMirror). Everything here runs on the render thread, except for the methods that say
  * otherwise.
  */
 public class Lan implements Net.Listener {
@@ -73,6 +73,8 @@ public class Lan implements Net.Listener {
 
 	/** A hero class to start a run with as soon as the room is entered, see launchFromCommandLine. */
 	private static String autoStart;
+	/** Seconds left until a run asked for from the command line begins, so that the others can join first. */
+	private static float startingIn;
 
 	/** Why the last attempt to enter a room failed, and why the last room ended. */
 	private static String lastReject;
@@ -118,6 +120,28 @@ public class Lan implements Net.Listener {
 		return Messages.get( Lan.class, "player", id );
 	}
 
+	/** True while this machine runs the game for everyone else in the room. */
+	public static boolean hosting() {
+		return LanHost.active();
+	}
+
+	/** True while this machine only shows the game that the host runs. */
+	public static boolean mirroring() {
+		return LanMirror.active();
+	}
+
+	/** Called once a dungeon is on screen, such as after arriving on a new floor. */
+	public static void enteredLevel() {
+		LanHost.enteredLevel();
+	}
+
+	/** Called once a frame by the game, with the logic held. */
+	public static void update() {
+		if ( startingIn <= 0 || !Net.isHost() ) return;
+		startingIn -= Game.elapsed;
+		if ( startingIn <= 0 ) startGame();
+	}
+
 	// **********************
 	// *** Actions ***
 	// **********************
@@ -141,9 +165,14 @@ public class Lan implements Net.Listener {
 		roomEnded();
 	}
 
-	/** Starts a new run in the room's dungeon, after letting this player pick a hero. */
+	/** Leaves the run along with the room: a run in a room is never carried on alone. */
+	public static void leavingRun() {
+		leave();
+	}
+
+	/** Starts a run in the room's dungeon for everyone in it, with the heroes picked in the lobby. */
 	public static void startGame() {
-		if ( !Net.active() ) return;
+		if ( !Net.isHost() ) return;
 
 		//a new run needs a free save slot, it must not write over a single player game
 		int slot = GamesInProgress.firstEmpty();
@@ -152,10 +181,7 @@ public class Lan implements Net.Listener {
 			return;
 		}
 
-		SPDSettings.customSeed( Net.seed() );
-		GamesInProgress.selectedClass = null;
-		GamesInProgress.curSlot = slot;
-		ShatteredPixelDungeon.switchScene( HeroSelectScene.class );
+		startGameWith( LanHost.begin() );
 	}
 
 	/**
@@ -164,7 +190,8 @@ public class Lan implements Net.Listener {
 	 * <ul>
 	 * <li>-Dshpd.lan.host=22222 opens a room</li>
 	 * <li>-Dshpd.lan.join=127.0.0.1:22222 joins one</li>
-	 * <li>-Dshpd.lan.hero=WARRIOR then starts a run with that hero right away</li>
+	 * <li>-Dshpd.lan.hero=WARRIOR then picks that hero, and starts the run for a host</li>
+	 * <li>-Dshpd.lan.wait=10 gives such a host that many seconds for the others to join first, 5 if left out</li>
 	 * </ul>
 	 */
 	public static boolean launchFromCommandLine() {
@@ -189,6 +216,15 @@ public class Lan implements Net.Listener {
 			}
 		} );
 		return true;
+	}
+
+	/** How long the others get to join before a run asked for from the command line begins. */
+	private static float waitForOthers() {
+		try {
+			return Math.max( 0f, Float.parseFloat( System.getProperty( "shpd.lan.wait", "5" ) ) );
+		} catch ( NumberFormatException e ) {
+			return 5f;
+		}
 	}
 
 	/** The same steps as pressing start on the hero select screen, with the hero already picked. */
@@ -239,7 +275,7 @@ public class Lan implements Net.Listener {
 
 	@Override
 	public void onRoomJoined( boolean asHost, String seed ) {
-		//everyone plays their own copy of the same dungeon
+		//the room's dungeon seed is everyone's, and goes back to this player's own when the room ends
 		if ( ownSeed == null ) ownSeed = SPDSettings.customSeed();
 		SPDSettings.customSeed( seed );
 		lastReject = null;
@@ -248,11 +284,9 @@ public class Lan implements Net.Listener {
 		if ( autoStart != null ) {
 			String heroClass = autoStart;
 			autoStart = null;
-			try {
-				startGameWith( HeroClass.valueOf( heroClass ) );
-			} catch ( IllegalArgumentException e ) {
-				//not a class name, so just stay in the room
-			}
+			Net.pick( heroClass );
+			//the host decides when a run begins, so anyone else can only have picked their hero
+			if ( Net.isHost() ) startingIn = waitForOthers();
 		}
 	}
 
@@ -278,7 +312,7 @@ public class Lan implements Net.Listener {
 
 	@Override
 	public void onGame( int from, JSONObject msg ) {
-
+		if ( !Net.isHost() ) LanMirror.receive( msg );
 	}
 
 	@Override
@@ -289,13 +323,22 @@ public class Lan implements Net.Listener {
 	@Override
 	public void onRoomLost( String reason ) {
 		lastLost = reason;
+		boolean inRun = LanHost.active() || LanMirror.active();
 		roomEnded();
+
+		if ( inRun ) {
+			//a run in a room is over along with the room
+			Game.switchScene( TitleScene.class );
+			return;
+		}
 
 		String key = NetProtocol.R_HOST_CLOSE.equals( reason ) ? "host_close" : "lost";
 		showWindow( new WndMessage( Messages.get( WndLan.class, key ) ) );
 	}
 
 	private static void roomEnded() {
+		LanHost.end();
+		LanMirror.end();
 		if ( ownSeed != null ) {
 			SPDSettings.customSeed( ownSeed );
 			ownSeed = null;

@@ -163,6 +163,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.WeakFloorRo
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.Ballistica;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AlchemyScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
@@ -1019,6 +1020,7 @@ public class Hero extends Char {
 	}
 	
 	public void resume() {
+		if (Lan.mirroring()) return;
 		curAction = lastAction;
 		lastAction = null;
 		damageInterrupt = false;
@@ -1528,6 +1530,7 @@ public class Hero extends Char {
 	}
 	
 	public void rest( boolean fullRest ) {
+		if (Lan.mirroring()) return;
 		spendAndNextConstant( TIME_TO_REST );
 		if (hasTalent(Talent.HOLD_FAST)){
 			if (heroClass != HeroClass.WARRIOR || buff(BrokenSeal.WarriorShield.class) != null) {
@@ -1967,6 +1970,9 @@ public class Hero extends Char {
 		if (cell == -1) {
 			return false;
 		}
+
+		//the hero of a player whose game goes on at the host's machine is in nobody's hands here
+		if (Lan.mirroring()) return false;
 
 		//the player's own hero looks through the level's view, anyone else through one of their own
 		if (this == Party.local() && fieldOfView != Dungeon.level.heroFOV) {
@@ -2590,8 +2596,10 @@ public class Hero extends Char {
 	}
 
 	public boolean search( boolean intentional ) {
-		
+
 		if (!isAlive()) return false;
+		//looking around on purpose is an order like any other, and goes to the host
+		if (intentional && Lan.mirroring()) return false;
 		
 		boolean smthFound = false;
 

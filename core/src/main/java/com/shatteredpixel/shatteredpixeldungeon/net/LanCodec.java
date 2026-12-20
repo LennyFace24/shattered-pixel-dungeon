@@ -58,6 +58,35 @@ public final class LanCodec {
 	private LanCodec() {}
 
 	// **********************
+	// *** Game messages ***
+	// **********************
+
+	/**
+	 * The kinds of game messages. They travel inside the room's envelopes, which is all
+	 * NetProtocol looks after, and each names its kind in the same "t" field.
+	 */
+
+	/** A whole floor with the run around it, sent by the host on entering it. Everyone else enters it too. */
+	public static final String LEVEL = "level";
+	/** Something the host's game wants only this player to know. */
+	public static final String NOTE  = "note";
+
+	public static final String DEPTH  = "depth";
+	public static final String BRANCH = "branch";
+	public static final String SEED   = "seed";
+	/** The run as a whole, zipped: everyone's hero, with the reader's own in the lead. */
+	public static final String GAME   = "game";
+	/** The floor with everything on it, zipped. */
+	public static final String FLOOR  = "floor";
+	/** What a note is about. */
+	public static final String REASON = "reason";
+
+	/** A game message of the given kind. */
+	public static JSONObject msg( String kind ) {
+		return NetProtocol.msg( kind );
+	}
+
+	// **********************
 	// *** Bundles ***
 	// **********************
 
