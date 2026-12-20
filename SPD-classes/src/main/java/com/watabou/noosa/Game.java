@@ -302,7 +302,19 @@ public class Game implements ApplicationListener {
 		Gdx.app.error("GAME", sw.toString());
 	}
 	
+	/**
+	 * Lets a game have a task done as whoever had it handed in, such as the player's hero at
+	 * the time: the task is given to it, and what is to run in its place comes back. Null, as
+	 * to begin with, leaves every task alone.
+	 */
+	public static TaskWrapper taskWrapper = null;
+
+	public interface TaskWrapper {
+		Callback wrap( Callback task );
+	}
+
 	public static void runOnRenderThread(Callback c){
+		if (taskWrapper != null) c = taskWrapper.wrap(c);
 		Gdx.app.postRunnable(new Runnable() {
 			@Override
 			public void run() {

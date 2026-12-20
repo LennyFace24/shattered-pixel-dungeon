@@ -30,22 +30,27 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Light;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Belongings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.FloatingText;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.plants.Plant;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.CellSelector;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.GameLog;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndBag;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndMessage;
 import com.watabou.noosa.Game;
 import com.watabou.utils.Bundle;
@@ -55,6 +60,8 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 
@@ -100,14 +107,111 @@ public final class LanMirror {
 		} else if ( LanCodec.LOG.equals( kind ) ) {
 			//a line of the host's log that is about this player's hero, for them alone
 			GLog.update.dispatch( msg.optString( NetProtocol.TEXT, "" ) );
-		} else if ( LanCodec.NOTE.equals( kind ) && LanHost.NO_HERO.equals( msg.optString( LanCodec.REASON ) ) ) {
-			noHero();
+		} else if ( LanCodec.TARGET.equals( kind ) ) {
+			//the host's game wants this player to pick a cell for their hero
+			askCell( msg );
+		} else if ( LanCodec.CHOOSE.equals( kind ) ) {
+			//or one of the things their hero carries
+			askItem( msg );
+		} else if ( LanCodec.NOTE.equals( kind ) ) {
+			String reason = msg.optString( LanCodec.REASON, "" );
+			if ( LanHost.NO_HERO.equals( reason ) ) {
+				noHero();
+			} else if ( LanHost.NO_POT.equals( reason ) ) {
+				Lan.showWindow( new WndMessage( Messages.get( LanMirror.class, "no_pot" ) ) );
+			}
 		}
 	}
 
 	/** The player sent their hero to a cell, to walk there, hit what stands there, or deal with it. */
 	public static void orderCell( int cell ) {
 		Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.CELL, cell ) );
+	}
+
+	/** The player wants their hero to use one of their things, which only the host's game can do. */
+	public static void orderUse( Item item, String action ) {
+		if ( action == null || item.lanRef == 0 ) return;
+		Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.USE )
+				.put( LanCodec.REF, item.lanRef ).put( LanCodec.ACTION, action ) );
+	}
+
+	/** The same to go on waiting where they stand, until something comes up, or they have rested long enough. */
+	public static void orderRest( boolean fullRest ) {
+		Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.REST ).put( LanCodec.FULL, fullRest ) );
+	}
+
+	/** The same for anything that needs nothing said but what it is, such as looking around. */
+	public static void order( String kind ) {
+		Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, kind ) );
+	}
+
+	/** The same to put a point into a talent. */
+	public static void orderTalent( Talent talent ) {
+		Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.TALENT )
+				.put( NetProtocol.NAME, talent.name() ) );
+	}
+
+	/** Notes the number the host knows a thing by, as the thing was read back from there. */
+	public static void remember( Item item, Bundle bundle ) {
+		item.lanRef = active && bundle.contains( LanCodec.REF ) ? bundle.getInt( LanCodec.REF ) : 0;
+	}
+
+	// **********************
+	// *** What the game waits for ***
+	// **********************
+
+	/** The host's game is waiting for this player to pick a cell for their hero, such as a target to throw at. */
+	private static void askCell( JSONObject msg ) {
+		Hero own = Dungeon.hero;
+		if ( !loaded || own == null || !own.isAlive() ) return;
+
+		String prompt = msg.optString( NetProtocol.TEXT, "" );
+		int asked = msg.optInt( LanCodec.ASK, 0 );
+		//picked the way it always is on this machine, and sent back as an order
+		GameScene.selectCell( new CellSelector.Listener() {
+			@Override
+			public void onSelect( Integer cell ) {
+				Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.TARGET )
+						.put( LanCodec.ASK, asked ).put( LanCodec.CELL, cell == null ? -1 : cell ) );
+			}
+
+			@Override
+			public String prompt() {
+				return prompt;
+			}
+		} );
+	}
+
+	/** The same for one of the things their hero carries: only the ones the host offered are any good. */
+	private static void askItem( JSONObject msg ) {
+		Hero own = Dungeon.hero;
+		if ( !loaded || own == null || !own.isAlive() ) return;
+
+		String prompt = msg.optString( NetProtocol.TEXT, "" );
+		int asked = msg.optInt( LanCodec.ASK, 0 );
+		HashSet<Integer> offered = new HashSet<>();
+		JSONArray refs = msg.optJSONArray( LanCodec.REFS );
+		for ( int i = 0; refs != null && i < refs.length(); i++ ) offered.add( refs.getInt( i ) );
+
+		GameScene.selectItem( new WndBag.ItemSelector() {
+			@Override
+			public String textPrompt() {
+				return prompt;
+			}
+
+			@Override
+			public boolean itemSelectable( Item item ) {
+				return offered.contains( item.lanRef );
+			}
+
+			@Override
+			public void onSelect( Item item ) {
+				//nothing picked goes back as nothing, as does anything that wasn't offered
+				boolean good = item != null && offered.contains( item.lanRef );
+				Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.CHOOSE )
+						.put( LanCodec.ASK, asked ).put( LanCodec.REF, good ? item.lanRef : -1 ) );
+			}
+		} );
 	}
 
 	// **********************
@@ -390,19 +494,30 @@ public final class LanMirror {
 		int from = own.pos;
 		boolean living = own.isAlive();
 
-		//the quickslots point at the hero's things, which come back as new objects
-		String[] slots = new String[QuickSlot.SIZE];
+		//the quickslots point at the hero's things, of which those that change come back as other objects
+		Item[] slots = new Item[QuickSlot.SIZE];
+		int[] numbers = new int[QuickSlot.SIZE];
 		for ( int i = 0; i < slots.length; i++ ) {
 			Item item = Dungeon.quickslot.getItem( i );
-			if ( item != null ) slots[i] = signature( item );
+			if ( item == null ) continue;
+			slots[i] = item;
+			numbers[i] = item.lanRef;
+		}
+
+		//what the hero had, each by the number the host knows it by, and as it was then
+		HashMap<Integer, Item[]> had = new HashMap<>();
+		for ( Item item : everything( own.belongings ) ) {
+			if ( item.lanRef > 0 ) had.put( item.lanRef, new Item[]{ item, alike( item ) } );
 		}
 
 		own.refreshFromBundle( LanCodec.bundle( me, LanCodec.SAVED ) );
+		keep( own.belongings, had );
+
 		own.ready = me.optBoolean( LanCodec.READY, true );
 		Light light = own.buff( Light.class );
 		own.viewDistance = light == null ? Dungeon.level.viewDistance : Math.max( Light.DISTANCE, Dungeon.level.viewDistance );
 
-		rebindQuickslots( slots );
+		rebindQuickslots( slots, numbers );
 		GameScene.updateItemDisplays = true;
 		GameScene.updateAvatar();
 
@@ -413,23 +528,110 @@ public final class LanMirror {
 		}
 	}
 
-	/** What an item is like as far as a save can tell, so that it is found again once read back as a new object. */
-	private static String signature( Item item ) {
+	/** Everything a hero carries: what they have on, and all that is in their bags, the bags included. */
+	private static ArrayList<Item> everything( Belongings belongings ) {
+		ArrayList<Item> items = new ArrayList<>();
+		for ( Item item : belongings ) {
+			if ( item != null ) items.add( item );
+		}
+		return items;
+	}
+
+	/** What a thing is like as far as a save can tell, without what a bag holds or where a thing sits in the quickslots. */
+	private static String alike( Item item ) {
 		Bundle bundle = new Bundle();
 		item.storeInBundle( bundle );
-		//whereabouts in the quickslots isn't part of what an item is
+		bundle.remove( "inventory" );
 		bundle.remove( "quickslotpos" );
 		return bundle.toString();
 	}
 
-	/** Points the quickslots at the hero's things again, after those were read back as new objects. */
-	private static void rebindQuickslots( String[] slots ) {
-		List<Item> items = Dungeon.hero.belongings.getAllItems( Item.class );
+	/**
+	 * Puts back each thing of the hero's that is still just what it was, in the place of the
+	 * copy that was just read back. Whatever is open on it, or has it in a quickslot, goes on
+	 * working, as nothing is swapped out that didn't change.
+	 */
+	private static void keep( Belongings belongings, HashMap<Integer, Item[]> had ) {
+		belongings.weapon = kept( belongings.weapon, had );
+		belongings.armor = kept( belongings.armor, had );
+		belongings.artifact = kept( belongings.artifact, had );
+		belongings.misc = kept( belongings.misc, had );
+		belongings.ring = kept( belongings.ring, had );
+		belongings.secondWep = kept( belongings.secondWep, had );
+		belongings.backpack = keptBag( belongings.backpack, had );
+	}
+
+	/** The thing as it was before, if its copy is just the same, and otherwise the copy. */
+	@SuppressWarnings("unchecked")
+	private static <T extends Item> T kept( T copy, HashMap<Integer, Item[]> had ) {
+		if ( copy == null || copy.lanRef == 0 ) return copy;
+		Item[] was = had.get( copy.lanRef );
+		if ( was == null || was[0].getClass() != copy.getClass() || !was[1].equals( alike( copy ) ) ) return copy;
+		return (T) was[0];
+	}
+
+	/**
+	 * Goes through a bag and puts back what stayed the same inside it, the bags inside it
+	 * first. Returns the bag to have where this one is: the one from before, if only what it
+	 * holds changed, and otherwise this one.
+	 */
+	@SuppressWarnings("unchecked")
+	private static <T extends Bag> T keptBag( T copy, HashMap<Integer, Item[]> had ) {
+		ArrayList<Item> inside = new ArrayList<>();
+		for ( Item item : copy.items ) {
+			if ( item instanceof Bag ) inside.add( keptBag( (Bag) item, had ) );
+			else inside.add( kept( item, had ) );
+		}
+		copy.items = inside;
+
+		Item[] was = copy.lanRef == 0 ? null : had.get( copy.lanRef );
+		if ( was == null || was[0].getClass() != copy.getClass() || !was[1].equals( alike( copy ) ) ) return copy;
+		Bag before = (Bag) was[0];
+		before.items = inside;
+		return (T) before;
+	}
+
+	/**
+	 * Points the quickslots at the hero's things again. Whatever is still the same object is
+	 * left alone; anything else is found again by its number, or by what it is like when the
+	 * host never gave it one. What is gone leaves a stand-in that waits for more of its kind.
+	 */
+	private static void rebindQuickslots( Item[] slots, int[] numbers ) {
+		ArrayList<Item> items = everything( Dungeon.hero.belongings );
+		HashMap<Integer, Item> byNumber = new HashMap<>();
+		for ( Item item : items ) {
+			if ( item.lanRef > 0 ) byNumber.put( item.lanRef, item );
+		}
+
 		for ( int i = 0; i < slots.length; i++ ) {
-			if ( slots[i] == null ) continue;
+			Item was = slots[i];
+			if ( was == null || items.contains( was ) ) continue;
 			Dungeon.quickslot.clearSlot( i );
+
+			Item now = byNumber.get( numbers[i] );
+			if ( now == null && numbers[i] == 0 ) {
+				//as after coming to a floor, where nothing had a number yet
+				for ( Item item : items ) {
+					if ( alike( item ).equals( alike( was ) ) ) {
+						now = item;
+						break;
+					}
+				}
+			}
+			if ( now != null ) {
+				Dungeon.quickslot.setSlot( i, now );
+			} else if ( was.stackable ) {
+				//ran out: what stands in its place waits for more of its kind
+				Dungeon.quickslot.setSlot( i, was.quantity() > 0 ? was.virtual() : was );
+			}
+		}
+
+		//and a stand-in is filled by the first of its kind that is back
+		for ( int i = 0; i < slots.length; i++ ) {
+			Item standIn = Dungeon.quickslot.getItem( i );
+			if ( standIn == null || standIn.quantity() > 0 ) continue;
 			for ( Item item : items ) {
-				if ( slots[i].equals( signature( item ) ) ) {
+				if ( item.isSimilar( standIn ) ) {
 					Dungeon.quickslot.setSlot( i, item );
 					break;
 				}

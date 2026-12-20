@@ -183,6 +183,33 @@ public class LanCodecTest {
 	}
 
 	@Test
+	public void thingsThatHaveNoIdGetNumbersThatStayTheirs() {
+		LanCodec.Refs<String> refs = new LanCodec.Refs<>();
+		String sword = "sword";
+		String potion = "potion";
+
+		assertEquals( 1, refs.of( sword ) );
+		assertEquals( "a thing keeps its number", 1, refs.of( sword ) );
+		assertEquals( 2, refs.of( potion ) );
+		assertEquals( sword, refs.get( 1 ) );
+		assertEquals( potion, refs.get( 2 ) );
+		assertNull( "nothing was ever given that number", refs.get( 3 ) );
+		assertNull( refs.get( 0 ) );
+
+		//two of a kind in a pack are two things all the same: a number is each one's own
+		assertEquals( 3, refs.of( new String( "sword" ) ) );
+		assertEquals( 4, refs.of( new String( "potion" ) ) );
+		assertNotSame( refs.get( 1 ), refs.get( 3 ) );
+		assertEquals( "and the first ones keep theirs", sword, refs.get( 1 ) );
+		assertNull( "and no number is ever anything else's", refs.get( 5 ) );
+
+		//with a new run everyone starts over
+		refs.clear();
+		assertEquals( 1, refs.of( potion ) );
+		assertNull( refs.get( 2 ) );
+	}
+
+	@Test
 	public void whatAHeroCarriesIsntSentToTheOthers() {
 		JSONObject saved = new JSONObject().put( "HP", 20 ).put( "weapon", "sword" ).put( "armor", "leather" )
 				.put( "artifact", "cloak" ).put( "ring", "ring" ).put( "misc", "dart" ).put( "second_wep", "dagger" )

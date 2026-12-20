@@ -32,15 +32,20 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Light;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
+import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.AlchemistsToolkit;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.plants.Plant;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.CellSelector;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndBag;
 import com.watabou.utils.Bundlable;
 import com.watabou.utils.Bundle;
 import org.json.JSONArray;
@@ -65,6 +70,8 @@ public final class LanHost {
 
 	/** Why a player who got no hero got none. */
 	public static final String NO_HERO = "no_hero";
+	/** Why what a player wanted of the alchemy pot didn't happen. */
+	public static final String NO_POT = "no_pot";
 
 	//how often everyone else is told what the floor is like now
 	private static final float FRAME_EVERY = 0.1f;
@@ -106,6 +113,17 @@ public final class LanHost {
 
 	//what was seen on the floor since the last frame: swings, and texts floating over characters
 	private static final ArrayList<JSONObject> acts = new ArrayList<>();
+
+	/** The number that each thing another player's hero carries is known by, see LanCodec.Refs. */
+	private static final LanCodec.Refs<Item> items = new LanCodec.Refs<>();
+	/** True while one player's own hero is written down to go to them, which is when their things get numbers. */
+	private static volatile boolean tagging;
+
+	//what the game is waiting for a player to pick on their own screen, by player id, and which time it was asked
+	private static final HashMap<Integer, CellSelector.Listener> targets = new HashMap<>();
+	private static final HashMap<Integer, WndBag.ItemSelector> picks = new HashMap<>();
+	private static final HashMap<Integer, Integer> asks = new HashMap<>();
+	private static int asked;
 
 	private LanHost() {}
 
@@ -190,6 +208,7 @@ public final class LanHost {
 		owners.clear();
 		classes.clear();
 		waiting.clear();
+		items.clear();
 		floorGone();
 	}
 
@@ -237,6 +256,10 @@ public final class LanHost {
 		goldSent = Integer.MIN_VALUE;
 		energySent = Integer.MIN_VALUE;
 		lockedKnown = false;
+		//whatever the game was waiting for a player to pick belonged to the floor before
+		targets.clear();
+		picks.clear();
+		asks.clear();
 		synchronized ( acts ) {
 			acts.clear();
 		}
@@ -425,7 +448,8 @@ public final class LanHost {
 			if ( others.length() > 0 ) frame.put( LanCodec.HEROES, others );
 			else frame.remove( LanCodec.HEROES );
 
-			JSONObject saved = LanCodec.saved( own );
+			//their things go with their numbers on them, so that the player can mean any one of them
+			JSONObject saved = numbered( own );
 			boolean ready = own.ready && own.curAction == null;
 			String text = ready + saved.toString();
 			if ( mine.differs( player.id, text ) ) {
@@ -469,24 +493,173 @@ public final class LanHost {
 		return changed;
 	}
 
+	/**
+	 * Puts a number on a thing as it is written down to go to whoever plays its owner, so that
+	 * they can say which one they mean. Called for everything the game ever writes down, and
+	 * does nothing unless one player's own hero is being written just then.
+	 */
+	public static void tag( Item item, Bundle bundle ) {
+		if ( !tagging ) return;
+		bundle.put( LanCodec.REF, items.of( item ) );
+	}
+
+	/** The hero as the game saves them, with a number on everything they carry. */
+	private static JSONObject numbered( Hero hero ) {
+		tagging = true;
+		try {
+			return LanCodec.saved( hero );
+		} finally {
+			tagging = false;
+		}
+	}
+
 	// **********************
 	// *** What comes back ***
 	// **********************
 
-	/** A player sent their hero to a cell, to walk there, hit what stands there, or deal with it. */
+	/**
+	 * What a player wants their hero to do, which only the host's game can carry out. Nothing
+	 * is done that the game wouldn't let them do on their own screen, whatever is sent.
+	 */
 	public static void order( int from, JSONObject msg ) {
 		Level level = Dungeon.level;
 		Hero hero = heroOf( from );
-		int cell = msg.optInt( LanCodec.CELL, -1 );
 		if ( !showing || !Net.isHost() || level == null || hero == null || !hero.isAlive() ) return;
-		//nothing is done from inside a pot, and nothing outside the floor
-		if ( cell < 0 || cell >= level.length() || level.map[hero.pos] == Terrain.ALCHEMY ) return;
 
-		//the same way a tap reaches the player's own hero
-		Dungeon.asHero( hero, () -> {
-			if ( hero.handle( cell ) ) hero.next();
-		} );
+		String kind = msg.optString( LanCodec.KIND, "" );
+		if ( kind.isEmpty() ) {
+			//to walk there, to hit what stands there, or to deal with it
+			int cell = msg.optInt( LanCodec.CELL, -1 );
+			//nothing is done from inside a pot, and nothing outside the floor
+			if ( cell < 0 || cell >= level.length() || level.map[hero.pos] == Terrain.ALCHEMY ) return;
+			//the pot is a scene of its own, which only someone at this machine can be in
+			if ( level.map[cell] == Terrain.ALCHEMY ) {
+				Net.sendGame( from, LanCodec.msg( LanCodec.NOTE ).put( LanCodec.REASON, NO_POT ) );
+				return;
+			}
+			//the same way a tap reaches the player's own hero
+			Dungeon.asHero( hero, () -> {
+				if ( hero.handle( cell ) ) hero.next();
+			} );
+		} else if ( LanCodec.USE.equals( kind ) ) {
+			Item item = items.get( msg.optInt( LanCodec.REF, 0 ) );
+			String action = msg.optString( LanCodec.ACTION, "" );
+			//nothing is used that isn't theirs, nor in a way it doesn't have
+			if ( item == null || !hero.belongings.contains( item ) || !item.actions( hero ).contains( action ) ) return;
+			//and nothing is brewed, as that takes the player into the pot
+			if ( item instanceof AlchemistsToolkit && AlchemistsToolkit.AC_BREW.equals( action ) ) {
+				Net.sendGame( from, LanCodec.msg( LanCodec.NOTE ).put( LanCodec.REASON, NO_POT ) );
+				return;
+			}
+			Dungeon.asHero( hero, () -> hero.useItem( item, action ) );
+		} else if ( LanCodec.TALENT.equals( kind ) ) {
+			Talent talent = talent( msg.optString( NetProtocol.NAME, "" ) );
+			if ( talent == null ) return;
+			for ( int tier = 0; tier + 1 < Talent.tierLevelThresholds.length && tier < hero.talents.size(); tier++ ) {
+				//a point of that tier is theirs to spend, on a talent of that tier
+				if ( hero.talents.get( tier ).containsKey( talent ) && hero.talentPointsAvailable( tier + 1 ) > 0 ) {
+					Dungeon.asHero( hero, () -> hero.upgradeTalent( talent ) );
+					break;
+				}
+			}
+		} else if ( LanCodec.REST.equals( kind ) ) {
+			if ( standing( hero ) ) Dungeon.asHero( hero, () -> hero.rest( msg.optBoolean( LanCodec.FULL, false ) ) );
+		} else if ( LanCodec.SEARCH.equals( kind ) ) {
+			if ( standing( hero ) ) Dungeon.asHero( hero, () -> hero.search( true ) );
+		} else if ( LanCodec.TARGET.equals( kind ) ) {
+			CellSelector.Listener listener = targets.remove( from );
+			//an answer to an ask that is over, the game having asked again or moved on, is late
+			if ( listener == null || !onTime( from, msg ) ) return;
+			int cell = msg.optInt( LanCodec.CELL, -1 );
+			Integer answer = cell >= 0 && cell < level.length() ? cell : null;
+			//nothing picked is a step back, which the game is asked about with nothing
+			Dungeon.asHero( hero, () -> listener.onSelect( answer ) );
+		} else if ( LanCodec.CHOOSE.equals( kind ) ) {
+			WndBag.ItemSelector selector = picks.remove( from );
+			Item item = items.get( msg.optInt( LanCodec.REF, 0 ) );
+			//only one of the player's own things is picked, if any at all
+			if ( selector == null || !onTime( from, msg ) ) return;
+			if ( item != null && !hero.belongings.contains( item ) ) return;
+			Dungeon.asHero( hero, () -> selector.onSelect( item ) );
+		} else {
+			return;
+		}
 		frame();
+	}
+
+	/** Whether a hero stands waiting for orders, which is when they can be told to wait on or look around. */
+	private static boolean standing( Hero hero ) {
+		return hero.ready && hero.curAction == null;
+	}
+
+	/** The talent the game knows by that name, or null if it knows none. */
+	private static Talent talent( String name ) {
+		for ( Talent talent : Talent.values() ) {
+			if ( talent.name().equals( name ) ) return talent;
+		}
+		return null;
+	}
+
+	/** Whether what a player sent back is the answer to what the game asked of them last. */
+	private static boolean onTime( int player, JSONObject msg ) {
+		Integer id = asks.remove( player );
+		return id != null && id == msg.optInt( LanCodec.ASK, 0 );
+	}
+
+	// **********************
+	// *** What the game waits for ***
+	// **********************
+
+	/**
+	 * The game, busy with the hero that another player plays, wants a cell from them, as a
+	 * target to throw at. They are asked on their own screen, where the pick is made as it
+	 * always is, and it comes back as an order. Returns true if they were asked.
+	 */
+	public static boolean askCell( CellSelector.Listener listener ) {
+		Integer player = player();
+		if ( player == null ) return false;
+
+		CellSelector.Listener waiting = targets.put( player, listener );
+		if ( waiting != null ) waiting.onSelect( null );
+		Net.sendGame( player, LanCodec.msg( LanCodec.TARGET ).put( LanCodec.ASK, ask( player ) )
+				.put( NetProtocol.TEXT, listener.prompt() ) );
+		return true;
+	}
+
+	/**
+	 * The same for one of certain things their hero carries. Which ones there are to pick from
+	 * is settled here, where the game knows, and sent along by number.
+	 */
+	public static boolean askItem( WndBag.ItemSelector selector ) {
+		Integer player = player();
+		if ( player == null ) return false;
+
+		JSONArray refs = new JSONArray();
+		for ( Item item : Dungeon.hero.belongings ) {
+			if ( selector.itemSelectable( item ) ) refs.put( items.of( item ) );
+		}
+		WndBag.ItemSelector waiting = picks.put( player, selector );
+		if ( waiting != null ) waiting.onSelect( null );
+
+		Net.sendGame( player, LanCodec.msg( LanCodec.CHOOSE ).put( LanCodec.ASK, ask( player ) )
+				.put( NetProtocol.TEXT, selector.textPrompt() ).put( LanCodec.REFS, refs ) );
+		return true;
+	}
+
+	/** Notes that the game asks a player for something, and tells which time asking this is. */
+	private static int ask( Integer player ) {
+		int id = ++asked;
+		asks.put( player, id );
+		return id;
+	}
+
+	/** The player whose hero the game is busy with at this moment, if that is anyone's but the host's own. */
+	private static Integer player() {
+		if ( !showing || !Net.isHost() || Dungeon.hero == null ) return null;
+		Integer player = owners.get( Dungeon.hero );
+		if ( player == null ) return null;
+		Hero hero = heroOf( player );
+		return hero != null && hero.isAlive() ? player : null;
 	}
 
 	/** A character swung, zapped or worked at a cell: on everyone else's screens they are seen doing it too. */

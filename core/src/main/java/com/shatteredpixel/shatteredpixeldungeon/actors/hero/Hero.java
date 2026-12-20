@@ -164,6 +164,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.Ballistica;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
 import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanCodec;
 import com.shatteredpixel.shatteredpixeldungeon.net.LanMirror;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AlchemyScene;
@@ -421,6 +422,11 @@ public class Hero extends Char {
 	}
 
 	public void upgradeTalent( Talent talent ){
+		//the hero of a player whose game goes on at the host's machine is improved there
+		if (Lan.mirroring()) {
+			LanMirror.orderTalent( talent );
+			return;
+		}
 		for (LinkedHashMap<Talent, Integer> tier : talents){
 			for (Talent f : tier.keySet()){
 				if (f == talent) tier.put(talent, tier.get(talent)+1);
@@ -1565,7 +1571,11 @@ public class Hero extends Char {
 	}
 	
 	public void rest( boolean fullRest ) {
-		if (Lan.mirroring()) return;
+		//the hero of a player whose game goes on at the host's machine only waits there
+		if (Lan.mirroring()) {
+			LanMirror.orderRest( fullRest );
+			return;
+		}
 		spendAndNextConstant( TIME_TO_REST );
 		if (hasTalent(Talent.HOLD_FAST)){
 			if (heroClass != HeroClass.WARRIOR || buff(BrokenSeal.WarriorShield.class) != null) {
@@ -2637,7 +2647,10 @@ public class Hero extends Char {
 
 		if (!isAlive()) return false;
 		//looking around on purpose is an order like any other, and goes to the host
-		if (intentional && Lan.mirroring()) return false;
+		if (intentional && Lan.mirroring()) {
+			LanMirror.order( LanCodec.SEARCH );
+			return false;
+		}
 		
 		boolean smthFound = false;
 

@@ -43,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -88,6 +89,12 @@ public final class LanCodec {
 	public static final String ORDER = "order";
 	/** A line for the game log that is one player's alone to read. */
 	public static final String LOG   = "log";
+	/** The host's game is waiting for the player to pick a cell for their hero, on their own screen. */
+	public static final String TARGET = "target";
+	/** The same for one of certain things their hero carries. */
+	public static final String CHOOSE = "choose";
+	/** Which time the game asked, so that an answer to an ask that is over is known to be late. */
+	public static final String ASK    = "ask";
 
 	public static final String NOW     = "now";
 	public static final String MAP     = "map";
@@ -130,6 +137,20 @@ public final class LanCodec {
 	public static final String ZAP     = "zap";
 	public static final String OPERATE = "operate";
 	public static final String TEXT    = "text";
+	//of an order
+	/** What else an order is about. A cell on its own is simply one to go to. */
+	public static final String USE    = "use";
+	public static final String TALENT = "talent";
+	public static final String REST   = "rest";
+	public static final String SEARCH = "search";
+	/** What a thing is to be used as: the name of one of its actions. */
+	public static final String ACTION = "action";
+	/** Whether to go on resting until something comes up. */
+	public static final String FULL   = "full";
+	/** The number the host knows a thing by that has none of its own, see Refs. */
+	public static final String REF    = "ref";
+	/** The numbers of the things there are to pick from. */
+	public static final String REFS   = "refs";
 
 	/** The name a saved object carries of its class. */
 	public static final String CLASS_NAME = "__className";
@@ -345,6 +366,45 @@ public final class LanCodec {
 		/** Forgets everything, as when a new floor makes all of it out of date. */
 		public void clear() {
 			last.clear();
+		}
+	}
+
+	// **********************
+	// *** Numbers ***
+	// **********************
+
+	/**
+	 * Numbers for things that have no id of their own to go by, such as what a hero carries,
+	 * so that whoever plays the hero can say which one they mean and the host knows. A thing
+	 * keeps its number for as long as the run lasts, and no number is ever anything else's.
+	 */
+	public static final class Refs<T> {
+
+		private final HashMap<T, Integer> numbers = new IdentityHashMap<>();
+		private final HashMap<Integer, T> things = new HashMap<>();
+		private int next = 1;
+
+		/** The thing's number, which it gets first if it has none. */
+		public int of( T thing ) {
+			Integer number = numbers.get( thing );
+			if ( number == null ) {
+				number = next++;
+				numbers.put( thing, number );
+				things.put( number, thing );
+			}
+			return number;
+		}
+
+		/** The thing that has a number, or null if nothing here does. */
+		public T get( int number ) {
+			return things.get( number );
+		}
+
+		/** Forgets everything, and starts the numbers over. */
+		public void clear() {
+			numbers.clear();
+			things.clear();
+			next = 1;
 		}
 	}
 }

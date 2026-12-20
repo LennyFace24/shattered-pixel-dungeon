@@ -85,6 +85,8 @@ public class Lan implements Net.Listener {
 	/** Starts delivering room events to the game. Call once at startup, on the render thread. */
 	public static void init() {
 		Net.setListener( INSTANCE );
+		//what the game hands over to the render thread to do later is done as whoever handed it in
+		Game.taskWrapper = Dungeon::asHeroLater;
 	}
 
 	// **********************

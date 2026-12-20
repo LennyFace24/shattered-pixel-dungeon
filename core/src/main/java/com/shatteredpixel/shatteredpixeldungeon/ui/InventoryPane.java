@@ -34,7 +34,6 @@ import com.shatteredpixel.shatteredpixeldungeon.items.bags.PotionBandolier;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.ScrollHolder;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.VelvetPouch;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
-import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
@@ -498,8 +497,6 @@ public class InventoryPane extends Component {
 
 		@Override
 		protected void onClick() {
-			//the things of a hero played at the host's machine are nobody's to use from here
-			if (Lan.mirroring()) return;
 			if (lastBag != item && !lastBag.contains(item) && !item.isEquipped(Dungeon.hero)){
 				updateInventory();
 				return;
@@ -550,8 +547,6 @@ public class InventoryPane extends Component {
 
 		@Override
 		protected void onMiddleClick() {
-			//the things of a hero played at the host's machine are nobody's to use from here
-			if (Lan.mirroring()) return;
 			if (lastBag != item && !lastBag.contains(item) && !item.isEquipped(Dungeon.hero)){
 				updateInventory();
 				return;
@@ -570,7 +565,7 @@ public class InventoryPane extends Component {
 
 			if (selector == null && item.defaultAction() != null){
 				GameScene.centerNextWndOnInvPane();
-				item.execute(Dungeon.hero);
+				item.use(Dungeon.hero);
 				if (item != null && item.usesTargeting) {
 					targetingSlot = this;
 					InventoryPane.useTargeting();
@@ -582,8 +577,6 @@ public class InventoryPane extends Component {
 
 		@Override
 		protected void onRightClick() {
-			//the things of a hero played at the host's machine are nobody's to use from here
-			if (Lan.mirroring()) return;
 			if (lastBag != item && !lastBag.contains(item) && !item.isEquipped(Dungeon.hero)){
 				updateInventory();
 				return;

@@ -43,6 +43,9 @@ import com.shatteredpixel.shatteredpixeldungeon.journal.Catalog;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.Ballistica;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanHost;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanMirror;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.CellSelector;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
@@ -187,6 +190,29 @@ public class Item implements Bundlable {
 		String action = defaultAction();
 		if (action != null) {
 			execute(hero, defaultAction());
+		}
+	}
+
+	/** The number the host of a LAN room knows this thing by, if it is one of a player's own hero's things. */
+	public int lanRef;
+
+	/**
+	 * Uses the thing the way the game's interface does: in the way the action says, or else in
+	 * its usual way. A hero whose game goes on at the host of a LAN room only ever gets to use
+	 * things there, and so the host is asked; anyone else uses it right here.
+	 */
+	public final void use( Hero hero, String action ) {
+		if ( Lan.mirroring() ) {
+			LanMirror.orderUse( this, action );
+		} else {
+			execute( hero, action );
+		}
+	}
+
+	public final void use( Hero hero ) {
+		String action = defaultAction();
+		if (action != null) {
+			use( hero, action );
 		}
 	}
 	
@@ -604,6 +630,8 @@ public class Item implements Bundlable {
 		}
 		bundle.put( KEPT_LOST, keptThoughLostInvent );
 		if (customNoteID != -1)     bundle.put(CUSTOM_NOTE_ID, customNoteID);
+
+		LanHost.tag( this, bundle );
 	}
 	
 	@Override
@@ -630,6 +658,8 @@ public class Item implements Bundlable {
 
 		keptThoughLostInvent = bundle.getBoolean( KEPT_LOST );
 		if (bundle.contains(CUSTOM_NOTE_ID))    customNoteID = bundle.getInt(CUSTOM_NOTE_ID);
+
+		LanMirror.remember( this, bundle );
 	}
 
 	public int targetingPos( Hero user, int dst ){
@@ -665,24 +695,27 @@ public class Item implements Bundlable {
 							new Callback() {
 						@Override
 						public void call() {
-							curUser = user;
-							Item i = Item.this.detach(user.belongings.backpack);
-							if (i != null) i.onThrow(cell);
-							if (curUser.hasTalent(Talent.IMPROVISED_PROJECTILES)
-									&& !(Item.this instanceof MissileWeapon)
-									&& curUser.buff(Talent.ImprovisedProjectileCooldown.class) == null){
-								if (enemy != null && enemy.alignment != curUser.alignment){
-									Sample.INSTANCE.play(Assets.Sounds.HIT);
-									Buff.affect(enemy, Blindness.class, 1f + curUser.pointsInTalent(Talent.IMPROVISED_PROJECTILES));
-									Buff.affect(curUser, Talent.ImprovisedProjectileCooldown.class, 50f);
+							//the throw is still the thrower's turn, and the game is still busy with them
+							Dungeon.asHero( user, () -> {
+								curUser = user;
+								Item i = Item.this.detach(user.belongings.backpack);
+								if (i != null) i.onThrow(cell);
+								if (curUser.hasTalent(Talent.IMPROVISED_PROJECTILES)
+										&& !(Item.this instanceof MissileWeapon)
+										&& curUser.buff(Talent.ImprovisedProjectileCooldown.class) == null){
+									if (enemy != null && enemy.alignment != curUser.alignment){
+										Sample.INSTANCE.play(Assets.Sounds.HIT);
+										Buff.affect(enemy, Blindness.class, 1f + curUser.pointsInTalent(Talent.IMPROVISED_PROJECTILES));
+										Buff.affect(curUser, Talent.ImprovisedProjectileCooldown.class, 50f);
+									}
 								}
-							}
-							if (user.buff(Talent.LethalMomentumTracker.class) != null){
-								user.buff(Talent.LethalMomentumTracker.class).detach();
-								user.next();
-							} else {
-								user.spendAndNext(delay);
-							}
+								if (user.buff(Talent.LethalMomentumTracker.class) != null){
+									user.buff(Talent.LethalMomentumTracker.class).detach();
+									user.next();
+								} else {
+									user.spendAndNext(delay);
+								}
+							} );
 						}
 					});
 		} else {
@@ -693,16 +726,19 @@ public class Item implements Bundlable {
 							new Callback() {
 						@Override
 						public void call() {
-							curUser = user;
-							Item i = Item.this.detach(user.belongings.backpack);
-							if (i != null) i.onThrow(cell);
-							//specific check for force cube, which can be thrown at empty tile but still kill
-							if (user.buff(Talent.LethalMomentumTracker.class) != null){
-								user.buff(Talent.LethalMomentumTracker.class).detach();
-								user.next();
-							} else {
-								user.spendAndNext(delay);
-							}
+							//the throw is still the thrower's turn, and the game is still busy with them
+							Dungeon.asHero( user, () -> {
+								curUser = user;
+								Item i = Item.this.detach(user.belongings.backpack);
+								if (i != null) i.onThrow(cell);
+								//specific check for force cube, which can be thrown at empty tile but still kill
+								if (user.buff(Talent.LethalMomentumTracker.class) != null){
+									user.buff(Talent.LethalMomentumTracker.class).detach();
+									user.next();
+								} else {
+									user.spendAndNext(delay);
+								}
+							} );
 						}
 					});
 		}

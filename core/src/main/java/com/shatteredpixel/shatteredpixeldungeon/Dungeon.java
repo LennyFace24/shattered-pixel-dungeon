@@ -84,6 +84,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndResurrect;
 import com.watabou.noosa.Game;
 import com.watabou.utils.BArray;
+import com.watabou.utils.Callback;
 import com.watabou.utils.Bundlable;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.FileUtils;
@@ -306,6 +307,17 @@ public class Dungeon {
 			code.run();
 			return true;
 		} );
+	}
+
+	/**
+	 * A task for the game to do on the render thread later, as the hero whose code is running
+	 * now. Without that the rest of a companion's turn would run as the player's own hero, and
+	 * whatever it has to say would go to their screen.
+	 */
+	public static Callback asHeroLater( Callback task ) {
+		Hero hero = Dungeon.hero;
+		if ( hero == null || hero == Party.local() ) return task;
+		return () -> asHero( hero, task::call );
 	}
 
 	//the level's own view, which is the local hero's, remembered while someone else's is swapped in
