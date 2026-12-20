@@ -147,6 +147,8 @@ public final class LanCodec {
 	public static final String ACTION = "action";
 	/** Whether to go on resting until something comes up. */
 	public static final String FULL   = "full";
+	/** Whether a run that is over was won. */
+	public static final String WON    = "won";
 	/** The number the host knows a thing by that has none of its own, see Refs. */
 	public static final String REF    = "ref";
 	/** The numbers of the things there are to pick from. */

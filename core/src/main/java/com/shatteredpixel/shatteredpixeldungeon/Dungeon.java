@@ -77,6 +77,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.secret.SecretRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.SpecialRoom;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanHost;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.QuickSlotButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Toolbar;
@@ -1035,6 +1036,9 @@ public class Dungeon {
 		hero.belongings.identify();
 
 		Rankings.INSTANCE.submit( true, cause );
+
+		//whoever else was in the run has won it too
+		LanHost.over( true );
 	}
 
 	public static void updateLevelExplored(){
@@ -1072,6 +1076,15 @@ public class Dungeon {
 		}
 	}
 
+	/**
+	 * Brings up to date what is seen on this screen, which is what the hero it is shown through
+	 * sees: the player's own hero while they live, and a companion's after they fall.
+	 */
+	public static void observeShown() {
+		Hero viewer = Party.viewer();
+		if ( viewer != null ) observe( viewer, viewDistance( viewer ) );
+	}
+
 	//how far the given hero can see right now, see observe()
 	private static int viewDistance( Hero hero ) {
 		int dist = Math.max(hero.viewDistance, 8);
@@ -1084,12 +1097,12 @@ public class Dungeon {
 	}
 
 	//Recomputes the view of the given hero. The explored floor belongs to the whole party, whoever's
-	//eyes saw it. The fog on screen is the local hero's alone, so for anyone else that is left out.
+	//eyes saw it. The fog on screen shows what the hero it is shown through sees, so for anyone else that is left out.
 	private static void observe( Hero viewer, int dist ) {
 
-		//the local hero looks through the level's own view, anyone else through one of their own
-		boolean local = viewer == Party.local();
-		if (local) {
+		//the hero the screen looks through uses the level's own view, anyone else through one of their own
+		boolean shown = viewer == Party.viewer();
+		if (shown) {
 			viewer.fieldOfView = level.heroFOV;
 		} else if (viewer.fieldOfView == null || viewer.fieldOfView.length != level.length()) {
 			viewer.fieldOfView = new boolean[level.length()];
@@ -1124,8 +1137,8 @@ public class Dungeon {
 	
 		GameScene.updateFog(l, t, width, height);
 
-		//from here on it is about what the fog shows on this screen, which is the local hero's alone
-		if (!local) return;
+		//from here on it is about what the fog shows on this screen, which is the shown hero's alone
+		if (!shown) return;
 
 		if (viewer.buff(MindVision.class) != null || viewer.buff(DivineSense.DivineSenseTracker.class) != null){
 			for (Mob m : level.mobs.toArray(new Mob[0])){

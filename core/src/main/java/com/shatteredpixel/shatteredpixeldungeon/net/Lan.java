@@ -323,6 +323,8 @@ public class Lan implements Net.Listener {
 	@Override
 	public void onPlayerLeave( int id ) {
 		logLine( Messages.get( Lan.class, "player_left", playerName( id ) ) );
+		//in the middle of a run their hero waits where it stands, and nothing is waited for from them
+		LanHost.gone( id );
 	}
 
 	@Override

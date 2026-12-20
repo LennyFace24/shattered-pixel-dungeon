@@ -24,6 +24,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.ui;
 
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.effects.ShadowBox;
 import com.shatteredpixel.shatteredpixeldungeon.net.LanCodec;
@@ -138,6 +139,19 @@ public final class LanWindows {
 			if ( one.window.parent == null || !one.hero.isAlive() ) {
 				it.remove();
 				gone( one );
+			}
+		}
+	}
+
+	/** Whoever a window was kept for is out of the game: it is put away as far as the game is concerned. */
+	public static void left( int player, Hero hero ) {
+		for ( Kept one : new ArrayList<>( kept.values() ) ) {
+			if ( one.player != player ) continue;
+			kept.remove( one.id );
+			if ( hero != null && hero.isAlive() ) {
+				Dungeon.asHero( hero, one.window::hide );
+			} else {
+				one.window.hide();
 			}
 		}
 	}

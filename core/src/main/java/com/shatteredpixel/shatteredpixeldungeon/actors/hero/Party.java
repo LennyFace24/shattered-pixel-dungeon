@@ -91,6 +91,17 @@ public final class Party {
 		heroes.add( now );
 	}
 
+	/**
+	 * The hero through whose eyes the floor is shown: the one played at this machine while
+	 * they live, and after they fall, the first of the others who still stands.
+	 */
+	public static Hero viewer() {
+		Hero local = local();
+		if ( local != null && local.isAlive() ) return local;
+		ArrayList<Hero> alive = alive();
+		return alive.isEmpty() ? local : alive.get( 0 );
+	}
+
 	public static boolean anyAlive() {
 		for (Hero hero : heroes) {
 			if (hero.isAlive()) return true;

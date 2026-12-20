@@ -47,6 +47,7 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.CellSelector;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.TitleScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.GameLog;
 import com.shatteredpixel.shatteredpixeldungeon.ui.WndMirror;
@@ -126,6 +127,9 @@ public final class LanMirror {
 				noHero();
 			} else if ( LanHost.NO_POT.equals( reason ) ) {
 				Lan.showWindow( new WndMessage( Messages.get( LanMirror.class, "no_pot" ) ) );
+			} else if ( LanHost.OVER.equals( reason ) ) {
+				//the whole party fell, or the amulet was taken: there is no run left to be shown
+				runOver( msg.optBoolean( LanCodec.WON, false ) );
 			}
 		}
 	}
@@ -302,7 +306,7 @@ public final class LanMirror {
 			Light light = hero.buff( Light.class );
 			hero.viewDistance = light == null ? level.viewDistance : Math.max( Light.DISTANCE, level.viewDistance );
 		}
-		Dungeon.observe();
+		Dungeon.observeShown();
 
 		defaultQuickslots();
 
@@ -361,6 +365,21 @@ public final class LanMirror {
 		synchronized ( late ) {
 			late.clear();
 		}
+	}
+
+	/**
+	 * The run is over for everyone, and with it being part of the room. What is on screen stays
+	 * until the word of it is put away, and then it is back to the title.
+	 */
+	private static void runOver( boolean won ) {
+		Lan.leave();
+		Lan.showWindow( new WndMessage( Messages.get( LanMirror.class, won ? "run_won" : "run_lost" ) ) {
+			@Override
+			public void hide() {
+				super.hide();
+				Game.switchScene( TitleScene.class );
+			}
+		} );
 	}
 
 	// **********************
@@ -499,8 +518,8 @@ public final class LanMirror {
 			for ( int i = 0; i < acts.length(); i++ ) play( acts.getJSONObject( i ) );
 		}
 
-		//whoever moved may see the floor differently now
-		if ( changed ) Dungeon.observe();
+		//whoever moved may see the floor differently now, through whoever's eyes it is shown
+		if ( changed ) Dungeon.observeShown();
 		GameScene.afterObserve();
 	}
 
@@ -560,6 +579,9 @@ public final class LanMirror {
 
 		if ( living && !own.isAlive() ) {
 			if ( own.sprite != null ) own.sprite.kill();
+			//the floor is shown through the eyes of whoever is left standing
+			Hero viewer = Party.viewer();
+			if ( viewer != null && viewer.sprite != null ) viewer.sprite.place( viewer.pos );
 		} else {
 			walk( own.sprite, from, own.pos );
 		}

@@ -2393,6 +2393,9 @@ public class Hero extends Char {
 	}
 
 	public static void reallyDie( Object cause ) {
+
+		//the run is over for whoever else was in it as well
+		LanHost.over( false );
 		
 		int length = Dungeon.level.length();
 		int[] map = Dungeon.level.map;

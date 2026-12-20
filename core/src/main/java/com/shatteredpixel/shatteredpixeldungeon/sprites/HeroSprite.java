@@ -107,9 +107,9 @@ public class HeroSprite extends CharSprite {
 			die();
 	}
 
-	//whether the camera should follow this sprite, which it only does for the player's own hero
+	//whether the camera should follow this sprite, which it only does for the hero the floor is shown through
 	private boolean followed() {
-		return ch instanceof Hero && ch == Party.local();
+		return ch instanceof Hero && ch == Party.viewer();
 	}
 
 	@Override

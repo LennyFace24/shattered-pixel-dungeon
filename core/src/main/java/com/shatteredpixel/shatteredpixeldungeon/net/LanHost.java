@@ -74,6 +74,8 @@ public final class LanHost {
 	public static final String NO_HERO = "no_hero";
 	/** Why what a player wanted of the alchemy pot didn't happen. */
 	public static final String NO_POT = "no_pot";
+	/** Why there is no run left to be shown to the other players. */
+	public static final String OVER   = "over";
 
 	//how often everyone else is told what the floor is like now
 	private static final float FRAME_EVERY = 0.1f;
@@ -669,6 +671,36 @@ public final class LanHost {
 		if ( player == null ) return null;
 		Hero hero = heroOf( player );
 		return hero != null && hero.isAlive() ? player : null;
+	}
+
+	/**
+	 * The run is over at the host's end, with the whole party fallen or the amulet taken:
+	 * everyone else is told, and from here on there is no run of theirs to be shown.
+	 */
+	public static void over( boolean won ) {
+		if ( !active ) return;
+		Net.broadcastGame( LanCodec.msg( LanCodec.NOTE ).put( LanCodec.REASON, OVER ).put( LanCodec.WON, won ) );
+		end();
+	}
+
+	/**
+	 * A player left the room in the middle of a run. Their hero waits where it stands, but
+	 * nothing is waited for from them any more: not a cell, a thing, or what a window said.
+	 */
+	public static void gone( int player ) {
+		if ( !active ) return;
+		Integer id = player;
+		CellSelector.Listener listener = targets.remove( id );
+		WndBag.ItemSelector selector = picks.remove( id );
+		asks.remove( id );
+		Hero hero = heroOf( player );
+		if ( hero != null && hero.isAlive() ) {
+			Dungeon.asHero( hero, () -> {
+				if ( listener != null ) listener.onSelect( null );
+				if ( selector != null ) selector.onSelect( null );
+			} );
+		}
+		LanWindows.left( player, hero );
 	}
 
 	/** Whether another player is behind this hero, and plays it from their own machine. */
