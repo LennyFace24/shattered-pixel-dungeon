@@ -223,7 +223,7 @@ public abstract class Actor implements Bundlable {
 			//the player's own hero stays in the run, dead or not, anyone else only while alive
 			if (hero == Party.local() || hero.isAlive()) {
 				//whatever they were waiting on is gone with the old level
-				hero.waiting = false;
+				((Actor) hero).waiting = false;
 				add( hero );
 			}
 		}
