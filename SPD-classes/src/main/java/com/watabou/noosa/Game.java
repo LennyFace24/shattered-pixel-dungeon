@@ -314,11 +314,11 @@ public class Game implements ApplicationListener {
 	}
 
 	public static void runOnRenderThread(Callback c){
-		if (taskWrapper != null) c = taskWrapper.wrap(c);
+		final Callback task = taskWrapper == null ? c : taskWrapper.wrap(c);
 		Gdx.app.postRunnable(new Runnable() {
 			@Override
 			public void run() {
-				c.call();
+				task.call();
 			}
 		});
 	}
