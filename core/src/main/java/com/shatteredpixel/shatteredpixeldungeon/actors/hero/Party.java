@@ -128,6 +128,14 @@ public final class Party {
 		}
 	}
 
+	/** Whether a hero is held up on something that hasn't let them go on yet, see Actor.isHeldUp. */
+	public static boolean anyHeldUp() {
+		for (Hero hero : heroes) {
+			if (hero.isHeldUp()) return true;
+		}
+		return false;
+	}
+
 	public static void storeInBundle( Bundle bundle ) {
 		ArrayList<Hero> others = new ArrayList<>();
 		for (int i = 1; i < heroes.size(); i++) {

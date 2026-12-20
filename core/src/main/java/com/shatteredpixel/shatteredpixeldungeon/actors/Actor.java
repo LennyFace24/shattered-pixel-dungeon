@@ -22,6 +22,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.actors;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
@@ -121,12 +122,22 @@ public abstract class Actor implements Bundlable {
 	}
 
 	//set when a turn ended without asking for the next one, so that the world leaves the actor
-	//alone until it asks, see next()
-	private boolean waiting;
+	//alone until it asks, see next(). Written by the actor thread as a turn ends, read by the
+	//render thread when a hero asks to go on, so it must be seen by both straight away.
+	volatile boolean waiting;
 
 	/** Whether this actor has ended its turn without asking for the next one. */
 	public boolean isWaiting() {
 		return waiting;
+	}
+
+	/**
+	 * Whether this is a hero whose turn has ended on something that hasn't let them go on yet,
+	 * such as an animation. Nothing else would ever do that for them, so if it never comes the
+	 * world stands on them for good, see StallWatch.
+	 */
+	public boolean isHeldUp() {
+		return this instanceof Hero && ((Hero) this).isAlive() && waiting && !Party.isIdle( this );
 	}
 	
 	protected void diactivate() {
@@ -296,7 +307,10 @@ public abstract class Actor implements Bundlable {
 	}
 	
 	public static boolean keepActorThreadAlive = true;
-	
+
+	//how long, in milliseconds, a turn waits for its character's sprite to arrive somewhere
+	private static final long MOTION_LIMIT = 5000;
+
 	public static void process() {
 		
 		boolean doNext;
@@ -344,8 +358,17 @@ public abstract class Actor implements Bundlable {
 					// is moving, wait till the movement is over
 					try {
 						synchronized (((Char)acting).sprite) {
-							if (((Char)acting).sprite.isMoving) {
-								((Char) acting).sprite.wait();
+							//a move takes a fraction of a second, so it is never waited on for longer
+							//than a few: one that has gone missing mustn't hold the whole world up
+							long until = System.currentTimeMillis() + MOTION_LIMIT;
+							while (((Char) acting).sprite.isMoving && System.currentTimeMillis() < until) {
+								//never 0, as that would be a wait without end
+								((Char) acting).sprite.wait( Math.max( 1, until - System.currentTimeMillis() ) );
+							}
+							if (((Char) acting).sprite.isMoving) {
+								((Char) acting).sprite.isMoving = false;
+								ShatteredPixelDungeon.reportException(
+										new Exception("a sprite's movement never ended: " + acting) );
 							}
 						}
 					} catch (InterruptedException e) {

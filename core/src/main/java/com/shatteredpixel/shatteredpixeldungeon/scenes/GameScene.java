@@ -41,6 +41,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ChampionEnemy;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroBot;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.StallWatch;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DemonSpawner;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
@@ -865,6 +866,9 @@ public class GameScene extends PixelScene {
 	//this caps the speed of resting for higher refresh rate displays
 	private float notifyDelay = 1/60f;
 
+	//keeps an eye on heroes left waiting on something that never comes back
+	private final StallWatch stallWatch = new StallWatch();
+
 	public static boolean updateItemDisplays = false;
 
 	public static boolean tagDisappeared = false;
@@ -892,7 +896,7 @@ public class GameScene extends PixelScene {
 
 		super.update();
 
-		//companions played by a computer only get their orders while the world stands still
+		//companions played by a computer decide for themselves whether the world stands still or goes on
 		HeroBot.tick( Game.elapsed );
 
 		if (notifyDelay > 0) notifyDelay -= Game.elapsed;
@@ -903,8 +907,10 @@ public class GameScene extends PixelScene {
 			waterOfs = water.offsetY(); //re-assign to account for auto adjust
 		}
 
-		//the world goes on as long as anyone in the party is still going
-		if (!Actor.processing() && Party.anyAlive()) {
+		//the world goes on as long as anyone in the party is still going. While a hero has something
+		//queued it is woken every frame even where it stands on an actor, so that it can never be
+		//left standing on one that nobody is going to call next() on
+		if ((!Actor.processing() || Party.anyBusy()) && Party.anyAlive()) {
 			if (actorThread == null || !actorThread.isAlive()) {
 				
 				actorThread = new Thread() {
@@ -928,6 +934,17 @@ public class GameScene extends PixelScene {
 					actorThread.notify();
 				}
 			}
+		}
+
+		//a hero held up on something that never comes back would keep the world standing for good.
+		//While the player is picking a target or reading a window, a waiting hero is only that.
+		boolean choosing = interfaceBlockingHero()
+				|| cellSelector.listener != null && cellSelector.listener != defaultCellListener;
+		if (stallWatch.update( Game.elapsed, !choosing && Party.anyHeldUp() )) {
+			for (Hero hero : Party.heroes()) {
+				if (hero.isHeldUp()) hero.next();
+			}
+			GLog.w( Messages.get(StallWatch.class, "unstuck") );
 		}
 
 		if (Dungeon.hero.ready && Dungeon.hero.paralysed == 0) {

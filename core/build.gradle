@@ -11,6 +11,6 @@ dependencies {
     //noinspection GradleDependency , later JSON versions cause crashes on old versions of android
     implementation "org.json:json:20170516"
 
-    //only the net package and the party are tested, the rest of the game can't run without a display
+    //only the net package, the party and the turn scheduling are tested, the rest of the game can't run without a display
     testImplementation 'junit:junit:4.13.2'
 }
