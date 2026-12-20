@@ -1003,7 +1003,7 @@ public class Dungeon {
 		info.dailyReplay = bundle.getBoolean( DAILY_REPLAY );
 		info.lastPlayed = bundle.getLong( LAST_PLAYED );
 
-		Hero.preview( info, bundle.getBundle( HERO ) );
+		Hero.preview( info, bundle.getBundle( Party.HERO ) );
 		Statistics.preview( info, bundle );
 	}
 	
