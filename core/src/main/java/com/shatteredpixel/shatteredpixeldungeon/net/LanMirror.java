@@ -505,9 +505,9 @@ public final class LanMirror {
 		}
 
 		//what the hero had, each by the number the host knows it by, and as it was then
-		HashMap<Integer, Item[]> had = new HashMap<>();
+		HashMap<Integer, Before> had = new HashMap<>();
 		for ( Item item : everything( own.belongings ) ) {
-			if ( item.lanRef > 0 ) had.put( item.lanRef, new Item[]{ item, alike( item ) } );
+			if ( item.lanRef > 0 ) had.put( item.lanRef, Before.was( item ) );
 		}
 
 		own.refreshFromBundle( LanCodec.bundle( me, LanCodec.SAVED ) );
@@ -537,6 +537,19 @@ public final class LanMirror {
 		return items;
 	}
 
+	/** What a thing was, as the host last had it, just before it was read back as another object. */
+	private static final class Before {
+		Item thing;
+		String alike;
+
+		static Before was( Item item ) {
+			Before before = new Before();
+			before.thing = item;
+			before.alike = LanMirror.alike( item );
+			return before;
+		}
+	}
+
 	/** What a thing is like as far as a save can tell, without what a bag holds or where a thing sits in the quickslots. */
 	private static String alike( Item item ) {
 		Bundle bundle = new Bundle();
@@ -551,7 +564,7 @@ public final class LanMirror {
 	 * copy that was just read back. Whatever is open on it, or has it in a quickslot, goes on
 	 * working, as nothing is swapped out that didn't change.
 	 */
-	private static void keep( Belongings belongings, HashMap<Integer, Item[]> had ) {
+	private static void keep( Belongings belongings, HashMap<Integer, Before> had ) {
 		belongings.weapon = kept( belongings.weapon, had );
 		belongings.armor = kept( belongings.armor, had );
 		belongings.artifact = kept( belongings.artifact, had );
@@ -563,11 +576,11 @@ public final class LanMirror {
 
 	/** The thing as it was before, if its copy is just the same, and otherwise the copy. */
 	@SuppressWarnings("unchecked")
-	private static <T extends Item> T kept( T copy, HashMap<Integer, Item[]> had ) {
+	private static <T extends Item> T kept( T copy, HashMap<Integer, Before> had ) {
 		if ( copy == null || copy.lanRef == 0 ) return copy;
-		Item[] was = had.get( copy.lanRef );
-		if ( was == null || was[0].getClass() != copy.getClass() || !was[1].equals( alike( copy ) ) ) return copy;
-		return (T) was[0];
+		Before was = had.get( copy.lanRef );
+		if ( was == null || was.thing.getClass() != copy.getClass() || !was.alike.equals( alike( copy ) ) ) return copy;
+		return (T) was.thing;
 	}
 
 	/**
@@ -576,7 +589,7 @@ public final class LanMirror {
 	 * holds changed, and otherwise this one.
 	 */
 	@SuppressWarnings("unchecked")
-	private static <T extends Bag> T keptBag( T copy, HashMap<Integer, Item[]> had ) {
+	private static <T extends Bag> T keptBag( T copy, HashMap<Integer, Before> had ) {
 		ArrayList<Item> inside = new ArrayList<>();
 		for ( Item item : copy.items ) {
 			if ( item instanceof Bag ) inside.add( keptBag( (Bag) item, had ) );
@@ -584,9 +597,9 @@ public final class LanMirror {
 		}
 		copy.items = inside;
 
-		Item[] was = copy.lanRef == 0 ? null : had.get( copy.lanRef );
-		if ( was == null || was[0].getClass() != copy.getClass() || !was[1].equals( alike( copy ) ) ) return copy;
-		Bag before = (Bag) was[0];
+		Before was = copy.lanRef == 0 ? null : had.get( copy.lanRef );
+		if ( was == null || was.thing.getClass() != copy.getClass() || !was.alike.equals( alike( copy ) ) ) return copy;
+		Bag before = (Bag) was.thing;
 		before.items = inside;
 		return (T) before;
 	}

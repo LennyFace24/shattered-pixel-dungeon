@@ -380,8 +380,8 @@ public final class LanCodec {
 	 */
 	public static final class Refs<T> {
 
-		private final HashMap<T, Integer> numbers = new IdentityHashMap<>();
-		private final HashMap<Integer, T> things = new HashMap<>();
+		private final HashMap<T, Integer> numbers = new IdentityHashMap<T, Integer>();
+		private final HashMap<Integer, T> things = new HashMap<Integer, T>();
 		private int next = 1;
 
 		/** The thing's number, which it gets first if it has none. */
