@@ -208,14 +208,15 @@ public class AndroidPlatformSupport extends PlatformSupport {
 		return true; //always true on android
 	}
 
-	//Android 17+ requires a runtime permission to reach devices on the local network
+	//Since Android 16 the system can keep an app off the local network until the player allows it on,
+	//and it does so by default for an app that targets Android 17, as this one does
 	private static final int LAN_PERMISSION_CODE = 1235;
 	private static final String LAN_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
 	private static LanPermissionCallback lanPermissionCallback;
 
 	@Override
 	public void requestLanPermission( final LanPermissionCallback callback ){
-		if (Build.VERSION.SDK_INT < 37
+		if (Build.VERSION.SDK_INT < 36
 				|| AndroidLauncher.instance.checkSelfPermission(LAN_PERMISSION) == PackageManager.PERMISSION_GRANTED){
 			callback.call( true );
 			return;

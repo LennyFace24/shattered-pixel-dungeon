@@ -27,6 +27,16 @@ package com.shatteredpixel.shatteredpixeldungeon.net;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.List;
+
 /**
  * Constants and helpers for the LAN wire protocol.
  *
@@ -48,6 +58,9 @@ public final class NetProtocol {
 
 	public static final int MAX_NAME = 16;
 	public static final int MAX_CHAT = 200;
+
+	/** How many of this device's addresses the host is shown to pass on. */
+	public static final int MAX_ADDRESSES = 3;
 
 	public static final String TYPE = "t";
 
@@ -87,6 +100,7 @@ public final class NetProtocol {
 	public static final String R_CONNECT    = "connect";
 	public static final String R_BIND       = "bind";
 	public static final String R_TIMEOUT    = "timeout";
+	public static final String R_DENIED     = "denied";
 	public static final String R_HOST_CLOSE = "host_close";
 	public static final String R_LOST       = "lost";
 
@@ -113,6 +127,52 @@ public final class NetProtocol {
 			array.put( entry );
 		}
 		return array;
+	}
+
+	/**
+	 * Why a connection attempt failed, as one of the reasons above. The device itself keeping
+	 * the app off the network, as Android does without its local network permission, gets a
+	 * reason of its own, because no address or port will ever fix that.
+	 */
+	public static String connectReason( Exception error ) {
+		if ( error instanceof SocketTimeoutException ) return R_TIMEOUT;
+		if ( error instanceof SocketException && isRefusedBySystem( (SocketException) error ) ) return R_DENIED;
+		return R_CONNECT;
+	}
+
+	private static boolean isRefusedBySystem( SocketException error ) {
+		String message = String.valueOf( error.getMessage() );
+		for ( String word : new String[]{ "EPERM", "EACCES", "denied", "not permitted" } ) {
+			if ( message.contains( word ) ) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * This device's IPv4 addresses that other players can join on, as many as MAX_ADDRESSES.
+	 * Addresses of ordinary home networks come first, the rest (virtual networks and the like) after.
+	 */
+	public static List<String> localAddresses( int port ) {
+		List<String> home = new ArrayList<>();
+		List<String> other = new ArrayList<>();
+		try {
+			Enumeration<NetworkInterface> cards = NetworkInterface.getNetworkInterfaces();
+			if ( cards == null ) return new ArrayList<>();
+			for ( NetworkInterface card : Collections.list( cards ) ) {
+				if ( card.isLoopback() || !card.isUp() ) continue;
+				for ( InetAddress address : Collections.list( card.getInetAddresses() ) ) {
+					//an address that only means something on this one link is of no use to anyone else
+					if ( !( address instanceof Inet4Address ) || address.isLinkLocalAddress() ) continue;
+					( address.isSiteLocalAddress() ? home : other ).add( address.getHostAddress() + ":" + port );
+				}
+			}
+		} catch ( SocketException e ) {
+			//then the lists hold whatever addresses could be read before
+		}
+		Collections.sort( home );
+		Collections.sort( other );
+		home.addAll( other );
+		return new ArrayList<>( home.subList( 0, Math.min( home.size(), MAX_ADDRESSES ) ) );
 	}
 
 	/** Reads a port number, or -1 if the text isn't one. */

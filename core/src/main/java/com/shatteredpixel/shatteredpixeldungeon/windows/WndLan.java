@@ -35,6 +35,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.watabou.utils.Callback;
+import com.watabou.utils.DeviceCompat;
 
 import java.util.List;
 
@@ -50,6 +51,7 @@ public class WndLan extends Window {
 
 	private final RenderedTextBlock status;
 	private final RenderedTextBlock players;
+	private final RenderedTextBlock address;
 	private final RenderedTextBlock title;
 
 	private final RedButton btnHost;
@@ -77,6 +79,10 @@ public class WndLan extends Window {
 		players = PixelScene.renderTextBlock( "", 6 );
 		players.maxWidth( WIDTH - MARGIN * 2 );
 		add( players );
+
+		address = PixelScene.renderTextBlock( "", 6 );
+		address.maxWidth( WIDTH - MARGIN * 2 );
+		add( address );
 
 		btnHost = new RedButton( Messages.get( this, "create" ), 7 ) {
 			@Override
@@ -162,6 +168,15 @@ public class WndLan extends Window {
 			y = players.bottom() + MARGIN;
 		}
 
+		//the host is the only one whose address anyone needs
+		boolean hosting = state == Net.State.HOSTING;
+		address.visible = address.active = hosting;
+		if ( hosting ) {
+			address.text( Messages.get( this, "address" ) + "\n" + hostAddresses() );
+			address.setPos( MARGIN, y );
+			y = address.bottom() + MARGIN;
+		}
+
 		if ( state == Net.State.OFFLINE ) {
 			placeRow( btnHost, btnJoin, y );
 		} else if ( inRoom ) {
@@ -200,7 +215,14 @@ public class WndLan extends Window {
 				return Messages.get( this, "joined", Net.seed() );
 			default:
 				if ( Lan.lastReject() != null ) {
-					return Messages.get( this, "reject_" + knownReason( Lan.lastReject() ) );
+					String reason = knownReason( Lan.lastReject() );
+					String text = Messages.get( this, "reject_" + reason );
+					//on a phone the most likely cause of any of these is a permission, not the address
+					if ( DeviceCompat.isAndroid() && ( NetProtocol.R_CONNECT.equals( reason )
+							|| NetProtocol.R_TIMEOUT.equals( reason ) || NetProtocol.R_DENIED.equals( reason ) ) ) {
+						text += "\n" + Messages.get( this, "lan_hint" );
+					}
+					return text;
 				} else if ( Lan.lastLost() != null ) {
 					return Messages.get( this, NetProtocol.R_HOST_CLOSE.equals( Lan.lastLost() )
 							? "host_close" : "lost" );
@@ -216,7 +238,20 @@ public class WndLan extends Window {
 				: NetProtocol.R_FULL.equals( reason ) ? NetProtocol.R_FULL
 				: NetProtocol.R_CONNECT.equals( reason ) ? NetProtocol.R_CONNECT
 				: NetProtocol.R_TIMEOUT.equals( reason ) ? NetProtocol.R_TIMEOUT
+				: NetProtocol.R_DENIED.equals( reason ) ? NetProtocol.R_DENIED
 				: NetProtocol.R_LOST;
+	}
+
+	/** Where the other players can reach this one, one address per line. */
+	private String hostAddresses() {
+		List<String> addresses = NetProtocol.localAddresses( Lan.hostPort() );
+		if ( addresses.isEmpty() ) return Messages.get( this, "address_none" );
+		StringBuilder list = new StringBuilder();
+		for ( String entry : addresses ) {
+			if ( list.length() > 0 ) list.append( "\n" );
+			list.append( entry );
+		}
+		return list.toString();
 	}
 
 	private String playerList() {

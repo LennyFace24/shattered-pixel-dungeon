@@ -31,9 +31,13 @@ import org.junit.Test;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -454,6 +458,35 @@ public class NetTest {
 		assertFalse( Net.join( "  ", "bob", VERSION ) );
 		assertFalse( Net.join( "[::1:7000", "bob", VERSION ) );
 		assertEquals( Net.State.OFFLINE, Net.state() );
+	}
+
+	// **********************
+	// *** NetProtocol ***
+	// **********************
+
+	@Test
+	public void aConnectionFailureSaysWhatSortItWas() throws Exception {
+		assertEquals( NetProtocol.R_TIMEOUT, NetProtocol.connectReason( new SocketTimeoutException( "timed out" ) ) );
+		//what a phone without its local network permission reports
+		assertEquals( NetProtocol.R_DENIED, NetProtocol.connectReason(
+				new SocketException( "socket failed: EPERM (Operation not permitted)" ) ) );
+		assertEquals( NetProtocol.R_DENIED, NetProtocol.connectReason(
+				new ConnectException( "isConnected failed: EACCES (Permission denied)" ) ) );
+		//nothing listening, or no such host
+		assertEquals( NetProtocol.R_CONNECT, NetProtocol.connectReason( new ConnectException( "Connection refused" ) ) );
+		assertEquals( NetProtocol.R_CONNECT, NetProtocol.connectReason( new UnknownHostException( "no such host" ) ) );
+	}
+
+	@Test
+	public void theOwnAddressesAreOnesOthersCouldJoin() throws Exception {
+		List<String> addresses = NetProtocol.localAddresses( 22222 );
+		assertFalse( addresses.isEmpty() );
+		assertTrue( addresses.size() <= NetProtocol.MAX_ADDRESSES );
+		for ( String address : addresses ) {
+			assertTrue( address, address.endsWith( ":22222" ) );
+			assertFalse( address, address.startsWith( "127." ) );
+			assertFalse( address, address.startsWith( "169.254." ) );
+		}
 	}
 
 	// **********************

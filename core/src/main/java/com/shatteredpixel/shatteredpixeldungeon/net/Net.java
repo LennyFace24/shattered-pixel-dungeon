@@ -89,11 +89,21 @@ public class Net {
 		final EventType type;
 		final NetLink link;
 		final JSONObject msg;
+		/** Why a connection attempt failed. */
+		final String reason;
 
 		Event( EventType type, NetLink link, JSONObject msg ) {
 			this.type = type;
 			this.link = link;
 			this.msg = msg;
+			this.reason = null;
+		}
+
+		Event( EventType type, String reason ) {
+			this.type = type;
+			this.link = null;
+			this.msg = null;
+			this.reason = reason;
 		}
 	}
 
@@ -270,8 +280,10 @@ public class Net {
 		Thread connect = new Thread( "SHPD Net Connect" ) {
 			@Override
 			public void run() {
-				Socket socket = new Socket();
+				//created inside the try, as a device can refuse the socket itself
+				Socket socket = null;
 				try {
+					socket = new Socket();
 					socket.connect( new InetSocketAddress( target, targetPort ), (int) connectTimeout );
 
 					NetLink link = new NetLink( socket, peerListener );
@@ -284,18 +296,23 @@ public class Net {
 					hello.put( NetProtocol.NAME, playerName );
 					link.send( hello );
 				} catch ( IOException e ) {
-					events.add( new Event( EventType.CONNECT_FAILED, null, null ) );
-					try {
-						socket.close();
-					} catch ( IOException ignored ) {
-						//nothing left to clean up
-					}
+					events.add( new Event( EventType.CONNECT_FAILED, NetProtocol.connectReason( e ) ) );
+					closeQuietly( socket );
 				}
 			}
 		};
 		connect.setDaemon( true );
 		connect.start();
 		return true;
+	}
+
+	private static void closeQuietly( Socket socket ) {
+		if ( socket == null ) return;
+		try {
+			socket.close();
+		} catch ( IOException ignored ) {
+			//nothing left to clean up
+		}
 	}
 
 	/** Leaves the room. Other players are told before the connections are closed. */
@@ -634,7 +651,7 @@ public class Net {
 			case CONNECT_FAILED:
 				if ( state != State.CONNECTING ) return;
 				cleanup();
-				if ( listener != null ) listener.onRoomRejected( NetProtocol.R_CONNECT );
+				if ( listener != null ) listener.onRoomRejected( event.reason );
 				return;
 			case CONNECTED:
 				if ( state != State.CONNECTING || host != null ) {
