@@ -53,7 +53,6 @@ public class Blob extends Actor {
 	private static final String START	= "start";
 	private static final String LENGTH	= "length";
 	
-	@Override
 	/** Takes over what another cloud of the same kind is like, as the host of a LAN room has it. */
 	public void copyFrom( Blob other ) {
 		cur = other.cur;
@@ -61,6 +60,7 @@ public class Blob extends Actor {
 		volume = other.volume;
 	}
 
+	@Override
 	public void storeInBundle( Bundle bundle ) {
 		super.storeInBundle( bundle );
 		
