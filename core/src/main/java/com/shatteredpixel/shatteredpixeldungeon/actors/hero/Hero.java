@@ -1902,10 +1902,11 @@ public class Hero extends Char {
 				boolean[] v = Dungeon.level.visited;
 				boolean[] m = Dungeon.level.mapped;
 				boolean[] passable = new boolean[len];
-				//companions never plan a jump, chasms are left to the player's own hero
-				boolean noJumps = this != Party.local();
+				//companions never plan a jump, chasms are left to the player's own hero, and never
+				//walk onto a trap they can see, which only someone who chose it would do
+				boolean cautious = this != Party.local();
 				for (int i = 0; i < len; i++) {
-					passable[i] = p[i] && (v[i] || m[i]) && !(noJumps && Dungeon.level.pit[i]);
+					passable[i] = p[i] && (v[i] || m[i]) && !(cautious && (Dungeon.level.pit[i] || HeroBot.isTrap( i )));
 				}
 
 				PathFinder.Path newpath = Dungeon.findPath(this, target, passable, fieldOfView, true);
