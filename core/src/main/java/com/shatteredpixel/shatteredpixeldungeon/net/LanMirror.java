@@ -49,6 +49,7 @@ import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.GameLog;
+import com.shatteredpixel.shatteredpixeldungeon.ui.WndMirror;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndBag;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndMessage;
@@ -91,6 +92,9 @@ public final class LanMirror {
 	/** What came in while a floor was being read back, to be brought in once it is. */
 	private static final ArrayList<JSONObject> late = new ArrayList<>();
 
+	/** The windows that stand in here for the host's, by their number at the host. */
+	private static final HashMap<Integer, WndMirror> windows = new HashMap<>();
+
 	private LanMirror() {}
 
 	public static boolean active() {
@@ -113,6 +117,9 @@ public final class LanMirror {
 		} else if ( LanCodec.CHOOSE.equals( kind ) ) {
 			//or one of the things their hero carries
 			askItem( msg );
+		} else if ( LanCodec.WINDOW.equals( kind ) ) {
+			//a window the host's game opened for this player's hero, or word that it is gone
+			window( msg );
 		} else if ( LanCodec.NOTE.equals( kind ) ) {
 			String reason = msg.optString( LanCodec.REASON, "" );
 			if ( LanHost.NO_HERO.equals( reason ) ) {
@@ -214,6 +221,34 @@ public final class LanMirror {
 		} );
 	}
 
+	/**
+	 * A window that the host's game opened for this player's hero is put together here, or put
+	 * together again as it is now, or put away.
+	 */
+	private static void window( JSONObject msg ) {
+		int id = msg.optInt( LanCodec.WIN, 0 );
+		WndMirror mirror = windows.get( id );
+
+		if ( msg.optBoolean( LanCodec.GONE, false ) ) {
+			windows.remove( id );
+			if ( mirror != null ) mirror.closed();
+			return;
+		}
+		//with no floor of the host's game on screen, there is nobody to show it to
+		if ( !active || !loaded ) {
+			Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.CLICK )
+					.put( LanCodec.WIN, id ).put( LanCodec.GONE, true ) );
+			return;
+		}
+		if ( mirror == null || mirror.parent == null ) {
+			mirror = new WndMirror( msg );
+			windows.put( id, mirror );
+			Lan.showWindow( mirror );
+		} else {
+			mirror.read( msg );
+		}
+	}
+
 	// **********************
 	// *** Floors ***
 	// **********************
@@ -313,6 +348,7 @@ public final class LanMirror {
 	/** The dungeon scene is going away, so there is nothing on screen to bring up to date. */
 	public static void leftLevel() {
 		loaded = false;
+		windows.clear();
 	}
 
 	/** The run is over, or the room is gone. */
@@ -321,6 +357,7 @@ public final class LanMirror {
 		floor = null;
 		loaded = false;
 		reading = false;
+		windows.clear();
 		synchronized ( late ) {
 			late.clear();
 		}

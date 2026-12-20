@@ -150,7 +150,57 @@ public final class LanCodec {
 	/** The number the host knows a thing by that has none of its own, see Refs. */
 	public static final String REF    = "ref";
 	/** The numbers of the things there are to pick from. */
+
 	public static final String REFS   = "refs";
+
+	/** A window that the game opened while busy with the hero another player plays, sent as what it is made of. */
+	public static final String WINDOW = "window";
+	/** An order that says what a player did on such a window. */
+	public static final String CLICK  = "click";
+
+	//of a window, of what it is made of, and of what is done on it
+	public static final String WIN       = "win";
+	public static final String WIDTH     = "width";
+	public static final String HEIGHT    = "height";
+	public static final String CHROME    = "chrome";
+	public static final String TREE      = "tree";
+	public static final String X         = "x";
+	public static final String Y         = "y";
+	public static final String W         = "w";
+	public static final String H         = "h";
+	/** How a drawn piece is shaded and lit, the way the game draws: its eight numbers. */
+	public static final String TINT      = "tint";
+	public static final String SCALE     = "scale";
+	public static final String FLIP      = "flip";
+	public static final String KIDS      = "kids";
+	public static final String CONTENT   = "content";
+	public static final String SCROLL    = "scroll";
+	public static final String SIZE      = "size";
+	public static final String ALIGN     = "align";
+	public static final String MULTILINE = "multiline";
+	public static final String MAX_WIDTH = "maxWidth";
+	public static final String TEXTURE   = "texture";
+	public static final String MARGIN    = "margin";
+	public static final String CLASS     = "class";
+
+	//what a piece of a window is: the rest of what it is, is in what it holds
+	public static final int GROUP     = 0;
+	/** Something to press: a button, or a thing lying in a list to be picked. */
+	public static final int BUTTON    = 1;
+	/** A block of writing that breaks into lines. */
+	public static final int WRITING   = 2;
+	/** A line in the small pixel font, such as how many there are of a thing. */
+	public static final int LETTERING = 3;
+	/** A still picture out of a texture. */
+	public static final int PICTURE   = 4;
+	/** A frame that stretches, keeping the same corners however big it is. */
+	public static final int PATCH     = 5;
+	/** One colour all over, however big it is drawn. */
+	public static final int BLOCK     = 6;
+	/** Someone in the dungeon, drawn as they stand about on their own. */
+	public static final int SPRITE    = 7;
+	/** A part that scrolls over what it holds. */
+	public static final int SCROLLER  = 8;
 
 	/** The name a saved object carries of its class. */
 	public static final String CLASS_NAME = "__className";

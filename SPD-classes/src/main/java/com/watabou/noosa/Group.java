@@ -95,6 +95,11 @@ public class Group extends Gizmo {
 	public synchronized int indexOf( Gizmo g ) {
 		return members.indexOf( g );
 	}
+
+	//lets what a group holds be looked at from outside, without changing anything
+	public synchronized Gizmo at( int index ) {
+		return members.get( index );
+	}
 	
 	public synchronized Gizmo add( Gizmo g ) {
 		

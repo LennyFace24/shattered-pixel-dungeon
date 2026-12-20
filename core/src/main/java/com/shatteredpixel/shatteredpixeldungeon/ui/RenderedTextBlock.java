@@ -124,6 +124,19 @@ public class RenderedTextBlock extends Component {
 		return maxWidth;
 	}
 
+	//what the text is like, for anyone else who wants to draw the same
+	public int size(){
+		return size;
+	}
+
+	public int color(){
+		return color;
+	}
+
+	public int alignment(){
+		return alignment;
+	}
+
 	private synchronized void build(){
 		if (tokens == null) return;
 		

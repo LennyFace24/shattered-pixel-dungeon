@@ -44,6 +44,8 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.CellSelector;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.ui.LanWindows;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndBag;
 import com.watabou.utils.Bundlable;
@@ -260,6 +262,7 @@ public final class LanHost {
 		targets.clear();
 		picks.clear();
 		asks.clear();
+		LanWindows.close();
 		synchronized ( acts ) {
 			acts.clear();
 		}
@@ -341,6 +344,10 @@ public final class LanHost {
 	public static void tick( float elapsed ) {
 		//while another floor is being read back the game's own thread is busy with it, and must be left alone
 		if ( !showing || !Net.isHost() ) return;
+
+		//the windows kept for the other players go on as if they were shown
+		LanWindows.update();
+		LanWindows.sweep();
 
 		untilFrame -= elapsed;
 		if ( untilFrame > 0 ) return;
@@ -581,6 +588,8 @@ public final class LanHost {
 			if ( selector == null || !onTime( from, msg ) ) return;
 			if ( item != null && !hero.belongings.contains( item ) ) return;
 			Dungeon.asHero( hero, () -> selector.onSelect( item ) );
+		} else if ( LanCodec.CLICK.equals( kind ) ) {
+			Dungeon.asHero( hero, () -> LanWindows.click( from, hero, msg ) );
 		} else {
 			return;
 		}
@@ -660,6 +669,22 @@ public final class LanHost {
 		if ( player == null ) return null;
 		Hero hero = heroOf( player );
 		return hero != null && hero.isAlive() ? player : null;
+	}
+
+	/** Whether another player is behind this hero, and plays it from their own machine. */
+	public static boolean played( Hero hero ) {
+		return hero != null && owners.containsKey( hero );
+	}
+
+	/**
+	 * The game opened a window while busy with the hero that another player plays: it is kept
+	 * for them to see on their own screen, and not shown here. Returns true if that's whose it was.
+	 */
+	public static boolean window( Window window ) {
+		Integer player = player();
+		if ( player == null || window == null ) return false;
+		LanWindows.open( player, heroOf( player ), window );
+		return true;
 	}
 
 	/** A character swung, zapped or worked at a cell: on everyone else's screens they are seen doing it too. */

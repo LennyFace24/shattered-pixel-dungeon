@@ -165,6 +165,7 @@ import com.shatteredpixel.shatteredpixeldungeon.mechanics.Ballistica;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
 import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.net.LanCodec;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanHost;
 import com.shatteredpixel.shatteredpixeldungeon.net.LanMirror;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AlchemyScene;
@@ -1942,9 +1943,9 @@ public class Hero extends Char {
 				boolean[] v = Dungeon.level.visited;
 				boolean[] m = Dungeon.level.mapped;
 				boolean[] passable = new boolean[len];
-				//companions never plan a jump, chasms are left to the player's own hero, and never
-				//walk onto a trap they can see, which only someone who chose it would do
-				boolean cautious = this != Party.local();
+				//computer teammates never plan a jump, as chasms are for whoever plays a hero to
+				//decide, and never walk onto a trap they can see, which only someone who chose it would do
+				boolean cautious = this != Party.local() && !LanHost.played( this );
 				for (int i = 0; i < len; i++) {
 					passable[i] = p[i] && (v[i] || m[i]) && !(cautious && (Dungeon.level.pit[i] || HeroBot.isTrap( i )));
 				}

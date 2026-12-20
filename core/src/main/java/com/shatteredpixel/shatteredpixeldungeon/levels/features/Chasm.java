@@ -38,6 +38,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.RegularLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.WeakFloorRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanHost;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
@@ -57,8 +58,8 @@ public class Chasm implements Hero.Doom {
 	
 	public static void heroJump( final Hero hero ) {
 
-		//only the player's own hero is asked whether to jump, nobody else's answer could be shown
-		if (hero != Party.local()) {
+		//only a hero that someone plays is asked whether to jump, on the screen of whoever does
+		if (hero != Party.local() && !LanHost.played( hero )) {
 			hero.interrupt();
 			return;
 		}
@@ -106,8 +107,9 @@ public class Chasm implements Hero.Doom {
 	
 	public static void heroFall( int pos ) {
 
-		//only the player's own hero falls. A companion stops at the edge rather than leaving everyone behind.
-		if (Dungeon.hero != Party.local()) {
+		//only a hero that someone plays falls. A computer teammate stops at the edge rather than
+		//leaving everyone behind, and whoever else falls has the party follow them down.
+		if (Dungeon.hero != Party.local() && !LanHost.played( Dungeon.hero )) {
 			Dungeon.hero.interrupt();
 			return;
 		}

@@ -1558,6 +1558,8 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static void show( Window wnd ) {
+		//a window opened while the game is busy with the hero another player plays is theirs to see, on their own screen
+		if (LanHost.window( wnd )) return;
 		if (scene != null) {
 			cancel();
 

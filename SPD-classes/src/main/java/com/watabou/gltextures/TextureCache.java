@@ -127,6 +127,14 @@ public class TextureCache {
 		
 	}
 	
+	//the name a texture is known by here, when it has one, so that the same one can be asked for elsewhere
+	public synchronized static Object key( SmartTexture texture ) {
+		for ( HashMap.Entry<Object,SmartTexture> entry : all.entrySet() ) {
+			if ( entry.getValue() == texture ) return entry.getKey();
+		}
+		return null;
+	}
+
 	public synchronized static void clear() {
 		
 		for (Texture txt : all.values()) {

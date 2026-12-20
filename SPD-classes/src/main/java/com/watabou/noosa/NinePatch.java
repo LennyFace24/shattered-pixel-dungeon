@@ -155,6 +155,12 @@ public class NinePatch extends Visual {
 	public int marginBottom() {
 		return marginBottom;
 	}
+
+	//the part of the texture this one is cut from, in its pixels
+	public RectF frame() {
+		return new RectF( outterF.left * texture.width, outterF.top * texture.height,
+				outterF.right * texture.width, outterF.bottom * texture.height );
+	}
 	
 	public int marginHor() {
 		return marginLeft + marginRight;
