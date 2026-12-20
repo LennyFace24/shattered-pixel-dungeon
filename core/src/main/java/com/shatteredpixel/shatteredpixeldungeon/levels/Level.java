@@ -1385,8 +1385,8 @@ public abstract class Level implements Bundlable {
 		}
 		
 		int sense = 1;
-		//Currently only the hero can get mind vision
-		if (c.isAlive() && c == Dungeon.hero) {
+		//Currently only heroes can get mind vision
+		if (c.isAlive() && c instanceof Hero) {
 			for (Buff b : c.buffs( MindVision.class )) {
 				sense = Math.max( ((MindVision)b).distance, sense );
 			}
@@ -1431,8 +1431,8 @@ public abstract class Level implements Bundlable {
 			}
 		}
 
-		//Currently only the hero can get mind vision or awareness
-		if (c.isAlive() && c == Dungeon.hero) {
+		//Currently only heroes can get mind vision or awareness
+		if (c.isAlive() && c instanceof Hero) {
 
 			if (heroMindFov == null || heroMindFov.length != length()){
 				heroMindFov = new boolean[length];
@@ -1440,7 +1440,7 @@ public abstract class Level implements Bundlable {
 				BArray.setFalse(heroMindFov);
 			}
 
-			Dungeon.hero.mindVisionEnemies.clear();
+			((Hero) c).mindVisionEnemies.clear();
 
 			int mindVisRange = 0;
 			if (c.buff(MindVision.class) != null) {
@@ -1523,7 +1523,7 @@ public abstract class Level implements Bundlable {
 			//set mind vision chars
 			for (Mob mob : mobs) {
 				if (heroMindFov[mob.pos] && !fieldOfView[mob.pos]){
-					Dungeon.hero.mindVisionEnemies.add(mob);
+					((Hero) c).mindVisionEnemies.add(mob);
 				}
 			}
 
@@ -1531,7 +1531,8 @@ public abstract class Level implements Bundlable {
 
 		}
 
-		if (c == Dungeon.hero) {
+		//whoever's hero it is that sees a heap marks it, so that it shows up for the player too
+		if (c instanceof Hero) {
 			for (Heap heap : heaps.valueList())
 				if (!heap.seen && fieldOfView[heap.pos])
 					heap.seen = true;

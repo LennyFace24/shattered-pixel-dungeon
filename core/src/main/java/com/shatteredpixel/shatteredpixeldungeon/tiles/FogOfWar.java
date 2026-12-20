@@ -24,6 +24,9 @@ package com.shatteredpixel.shatteredpixeldungeon.tiles;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.watabou.gltextures.TextureCache;
 import com.watabou.noosa.Image;
 import com.watabou.utils.Rect;
@@ -336,7 +339,13 @@ public class FogOfWar extends Image {
 	public void draw() {
 
 		if (!toUpdate.isEmpty()){
-			updateTexture(Dungeon.level.heroFOV, Dungeon.level.visited, Dungeon.level.mapped);
+			//the level's view is whoever's is being looked through at the moment, which may be a
+			//companion's on the actor thread, so the fog goes by the player's own hero's view
+			Level level = Dungeon.level;
+			Hero local = Party.local();
+			boolean[] view = local == null || local.fieldOfView == null || local.fieldOfView.length != level.length()
+					? level.heroFOV : local.fieldOfView;
+			updateTexture(view, level.visited, level.mapped);
 		}
 
 		super.draw();

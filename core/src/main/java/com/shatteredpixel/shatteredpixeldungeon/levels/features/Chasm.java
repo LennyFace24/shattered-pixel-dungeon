@@ -28,6 +28,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Bleeding;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
@@ -55,6 +56,13 @@ public class Chasm implements Hero.Doom {
 	private static int heroPos;
 	
 	public static void heroJump( final Hero hero ) {
+
+		//only the player's own hero is asked whether to jump, nobody else's answer could be shown
+		if (hero != Party.local()) {
+			hero.interrupt();
+			return;
+		}
+
 		heroPos = hero.pos;
 		Game.runOnRenderThread(new Callback() {
 			@Override
@@ -97,7 +105,13 @@ public class Chasm implements Hero.Doom {
 	}
 	
 	public static void heroFall( int pos ) {
-		
+
+		//only the player's own hero falls. A companion stops at the edge rather than leaving everyone behind.
+		if (Dungeon.hero != Party.local()) {
+			Dungeon.hero.interrupt();
+			return;
+		}
+
 		jumpConfirmed = false;
 				
 		Sample.INSTANCE.play( Assets.Sounds.FALLING );

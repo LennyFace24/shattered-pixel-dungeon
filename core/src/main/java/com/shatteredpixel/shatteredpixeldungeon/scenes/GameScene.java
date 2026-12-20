@@ -34,10 +34,13 @@ import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.LogicLock;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ChampionEnemy;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroBot;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DemonSpawner;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
@@ -303,12 +306,18 @@ public class GameScene extends PixelScene {
 		add( mobs );
 
 		hero = new HeroSprite();
+		hero.link( Dungeon.hero );
 		hero.place( Dungeon.hero.pos );
 		hero.updateArmor();
 		mobs.add( hero );
 		
 		for (Mob mob : Dungeon.level.mobs) {
 			addMobSprite( mob );
+		}
+		
+		//the rest of the party is drawn just the same, only without the camera following them
+		for (Hero other : Party.others()) {
+			addPartySprite( other );
 		}
 		
 		raisedTerrain = new RaisedTerrainTilemap();
@@ -775,7 +784,8 @@ public class GameScene extends PixelScene {
 			}
 			if (ankh != null && GamesInProgress.gameExists(GamesInProgress.curSlot)) {
 				add(new WndResurrect(ankh));
-			} else {
+			} else if (!Party.anyAlive()) {
+				//with someone else still going, the player just watches them
 				gameOver();
 			}
 		}
@@ -815,25 +825,34 @@ public class GameScene extends PixelScene {
 		}
 		synchronized (actorThread) {
 			if (interrupt) actorThread.interrupt();
-			try {
-				actorThread.wait(msToWait);
-			} catch (InterruptedException e) {
-				ShatteredPixelDungeon.reportException(e);
-			}
+			//the actor thread may be waiting for the logic lock, so let go of it while waiting
+			LogicLock.without( () -> {
+				try {
+					actorThread.wait(msToWait);
+				} catch (InterruptedException e) {
+					ShatteredPixelDungeon.reportException(e);
+				}
+			});
 			return !Actor.processing();
 		}
 	}
 	
 	@Override
-	public synchronized void onPause() {
-		try {
-			if (!Dungeon.hero.ready) waitForActorThread(500, false);
-			Dungeon.saveAll();
-			Badges.saveGlobal();
-			Journal.saveGlobal();
-		} catch (IOException e) {
-			ShatteredPixelDungeon.reportException(e);
-		}
+	public void onPause() {
+		//the logic lock is taken first and held throughout, as it keeps any actor from being in the
+		//middle of a turn while the game is being written out. This scene's own monitor is left
+		//alone on purpose: waiting for the actor thread must not happen while holding it.
+		LogicLock.with( () -> {
+			try {
+				//the world may be carrying on for another hero, but don't wait on it for long
+				if (!Party.allIdle()) waitForActorThread(500, false);
+				Dungeon.saveAll();
+				Badges.saveGlobal();
+				Journal.saveGlobal();
+			} catch (IOException e) {
+				ShatteredPixelDungeon.reportException(e);
+			}
+		});
 	}
 
 	private static Thread actorThread;
@@ -873,6 +892,9 @@ public class GameScene extends PixelScene {
 
 		super.update();
 
+		//companions played by a computer only get their orders while the world stands still
+		HeroBot.tick( Game.elapsed );
+
 		if (notifyDelay > 0) notifyDelay -= Game.elapsed;
 
 		if (!Emitter.freezeEmitters) {
@@ -881,7 +903,8 @@ public class GameScene extends PixelScene {
 			waterOfs = water.offsetY(); //re-assign to account for auto adjust
 		}
 
-		if (!Actor.processing() && Dungeon.hero.isAlive()) {
+		//the world goes on as long as anyone in the party is still going
+		if (!Actor.processing() && Party.anyAlive()) {
 			if (actorThread == null || !actorThread.isAlive()) {
 				
 				actorThread = new Thread() {
@@ -1088,8 +1111,21 @@ public class GameScene extends PixelScene {
 		sortMobSprites();
 	}
 
-		//ensures that mob sprites are drawn from top to bottom, in case of overlap
-		public static void sortMobSprites(){
+	//The sprite of another hero of the party. It has to be put into every new scene, as the scene owns it.
+	public static void addPartySprite( Hero hero ) {
+		if (scene == null || !hero.isAlive()) return;
+
+		//the sprite is reused from one scene to the next, like those of mobs
+		HeroSprite sprite = hero.sprite instanceof HeroSprite ? (HeroSprite) hero.sprite : new HeroSprite();
+		sprite.link( hero );
+		Hero local = Party.local();
+		sprite.visible = local == null || local.fieldOfView == null || local.fieldOfView[hero.pos];
+		scene.mobs.add( sprite );
+		sortMobSprites();
+	}
+
+	//ensures mob sprites are drawn from top to bottom, in case of overlap
+	public static void sortMobSprites(){
 		if (scene != null){
 			synchronized (scene) {
 				scene.mobs.sort(new Comparator() {
@@ -1525,6 +1561,17 @@ public class GameScene extends PixelScene {
 				if (mob instanceof Ghoul){
 					for (Ghoul.GhoulLifeLink link : mob.buffs(Ghoul.GhoulLifeLink.class)){
 						link.updateVisibility();
+					}
+				}
+			}
+
+			//the other heroes are in sight only as far as the player's own hero can see
+			Hero local = Party.local();
+			if (local != null && local.fieldOfView != null) {
+				boolean[] view = local.fieldOfView;
+				for (Hero other : Party.heroes()) {
+					if (other != local && other.sprite != null) {
+						other.sprite.visible = view[other.pos];
 					}
 				}
 			}

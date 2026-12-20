@@ -78,6 +78,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.cleric.PowerOfMany;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.duelist.Challenge;
@@ -566,7 +567,7 @@ public abstract class Char extends Actor {
 			}
 
 			if (!enemy.isAlive() && visibleFight) {
-				if (enemy == Dungeon.hero) {
+				if (enemy instanceof Hero) {
 					
 					if (this == Dungeon.hero) {
 						return true;
@@ -576,8 +577,11 @@ public abstract class Char extends Actor {
 							|| this instanceof MirrorImage || this instanceof PrismaticImage){
 						Badges.validateDeathFromFriendlyMagic();
 					}
-					Dungeon.fail( this );
-					GLog.n( Messages.capitalize(Messages.get(Char.class, "kill", name())) );
+					//the run is only over when that was the last of the party
+					if (!Party.anyAlive()) {
+						Dungeon.fail( this );
+						GLog.n( Messages.capitalize(Messages.get(Char.class, "kill", name())) );
+					}
 					
 				} else if (this == Dungeon.hero) {
 					GLog.i( Messages.capitalize(Messages.get(Char.class, "defeat", enemy.name())) );
@@ -859,7 +863,7 @@ public abstract class Char extends Actor {
 					ch.damage(dmg, link);
 					if (!ch.isAlive()) {
 						link.detach();
-						if (ch == Dungeon.hero){
+						if (ch instanceof Hero && !Party.anyAlive()){
 							Badges.validateDeathFromFriendlyMagic();
 							Dungeon.fail(src);
 							GLog.n( Messages.get(LifeLink.class, "ondeath") );
@@ -1325,8 +1329,11 @@ public abstract class Char extends Actor {
 		}
 		pos = step;
 		
-		if (this != Dungeon.hero) {
-			sprite.visible = Dungeon.level.heroFOV[pos];
+		//the player's own hero is always in sight, everyone else only as far as that hero can see
+		if (!(this instanceof Hero && this == Party.local())) {
+			Hero viewer = Party.local();
+			boolean[] view = viewer == null || viewer.fieldOfView == null ? Dungeon.level.heroFOV : viewer.fieldOfView;
+			sprite.visible = view[pos];
 		}
 		
 		Dungeon.level.occupyCell(this );

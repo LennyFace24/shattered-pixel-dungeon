@@ -233,6 +233,9 @@ public class Hero extends Char {
 	
 	public boolean resting = false;
 	
+	//whether a computer plays this hero, see HeroBot. It is played like anyone else's, only by code.
+	public boolean bot;
+	
 	public Belongings belongings;
 	
 	public int STR;
@@ -306,13 +309,15 @@ public class Hero extends Char {
 	private static final String LEVEL		= "lvl";
 	private static final String EXPERIENCE	= "exp";
 	private static final String HTBOOST     = "htboost";
-	
+	private static final String BOT         = "bot";
+
 	@Override
 	public void storeInBundle( Bundle bundle ) {
 
 		super.storeInBundle( bundle );
 
 		bundle.put( CLASS, heroClass );
+		bundle.put( BOT, bot );
 		bundle.put( SUBCLASS, subClass );
 		bundle.put( ABILITY, armorAbility );
 		Talent.storeTalentsInBundle( bundle, this );
@@ -343,6 +348,7 @@ public class Hero extends Char {
 		super.restoreFromBundle( bundle );
 
 		heroClass = bundle.getEnum( CLASS, HeroClass.class );
+		bot = bundle.getBoolean( BOT );
 		subClass = bundle.getEnum( SUBCLASS, HeroSubClass.class );
 		armorAbility = (ArmorAbility)bundle.get( ABILITY );
 		Talent.restoreTalentsFromBundle( bundle, this );
@@ -848,8 +854,12 @@ public class Hero extends Char {
 	@Override
 	public boolean act() {
 		
-		//calls to dungeon.observe will also update hero's local FOV.
-		fieldOfView = Dungeon.level.heroFOV;
+		//the player's own hero looks through the level's view, anyone else through one of their own
+		if (this == Party.local()) {
+			fieldOfView = Dungeon.level.heroFOV;
+		} else if (fieldOfView == null || fieldOfView.length != Dungeon.level.length()) {
+			fieldOfView = new boolean[Dungeon.level.length()];
+		}
 
 		for (TargetActTriggerBuff b : buffs(TargetActTriggerBuff.class)){
 			b.onTargetAct();
@@ -869,8 +879,11 @@ public class Hero extends Char {
 		if (buff(TalismanOfForesight.Foresight.class) != null){
 			buff(TalismanOfForesight.Foresight.class).checkAwareness();
 		}
-		BuffIndicator.refreshHero();
-		BuffIndicator.refreshBoss();
+		//the interface shows the player's own hero, nobody else's
+		if (this == Party.local()) {
+			BuffIndicator.refreshHero();
+			BuffIndicator.refreshBoss();
+		}
 		
 		if (paralysed > 0) {
 			
@@ -957,9 +970,9 @@ public class Hero extends Char {
 		ready = true;
 		canSelfTrample = true;
 
-		AttackIndicator.updateState();
+		if (this == Party.local()) AttackIndicator.updateState();
 		
-		GameScene.ready();
+		if (this == Party.local()) GameScene.ready();
 		//check statistics to see if vault warned?
 		//or just used shared prefs?
 		if (Dungeon.level instanceof VaultLevel
@@ -1004,7 +1017,7 @@ public class Hero extends Char {
 			lastAction = curAction;
 		}
 		curAction = null;
-		GameScene.resetKeyHold();
+		if (this == Party.local()) GameScene.resetKeyHold();
 		resting = false;
 	}
 	
@@ -1243,7 +1256,7 @@ public class Hero extends Char {
 				}
 				
 				sprite.operate( dst );
-				Net.sendAnim( NetProtocol.OPERATE, dst );
+				if (this == Party.local()) Net.sendAnim( NetProtocol.OPERATE, dst );
 				
 			} else {
 				ready();
@@ -1305,7 +1318,7 @@ public class Hero extends Char {
 			if (hasKey) {
 				
 				sprite.operate( doorCell );
-			Net.sendAnim( NetProtocol.OPERATE, doorCell );
+			if (this == Party.local()) Net.sendAnim( NetProtocol.OPERATE, doorCell );
 				
 				Sample.INSTANCE.play( Assets.Sounds.UNLOCK );
 				
@@ -1334,7 +1347,7 @@ public class Hero extends Char {
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_CRYSTAL
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_BOULDER)
 				&& Dungeon.level.insideMap(action.dst)){
-				Net.sendAnim( NetProtocol.ATTACK, action.dst );
+				if (this == Party.local()) Net.sendAnim( NetProtocol.ATTACK, action.dst );
 				sprite.attack(action.dst, new Callback() {
 					@Override
 					public void call() {
@@ -1496,7 +1509,8 @@ public class Hero extends Char {
 
 			}
 			//attack target cleared on onAttackComplete
-			Net.sendAnim( NetProtocol.ATTACK, attackTarget.pos );
+			//the room only hears about the player's own hero
+			if (this == Party.local()) Net.sendAnim( NetProtocol.ATTACK, attackTarget.pos );
 			sprite.attack( attackTarget.pos );
 
 			return false;
@@ -1603,6 +1617,11 @@ public class Hero extends Char {
 	
 	@Override
 	public int defenseProc( Char enemy, int damage ) {
+		//the armour and glyphs that answer an attack belong to this hero, whoever's turn it is
+		return Dungeon.asHeroResult( this, () -> defend( enemy, damage ) );
+	}
+
+	private int defend( Char enemy, int damage ) {
 		
 		if (damage > 0 && subClass == HeroSubClass.BERSERKER){
 			Berserk berserk = Buff.affect(this, Berserk.class);
@@ -1645,6 +1664,13 @@ public class Hero extends Char {
 
 	@Override
 	public void damage( int dmg, Object src ) {
+		//everything the damage sets off should treat this hero as the player, whoever's turn it is
+		final int amount = dmg;
+		final Object source = src;
+		Dungeon.asHero( this, () -> takeDamage( amount, source ) );
+	}
+
+	private void takeDamage( int dmg, Object src ) {
 		if (buff(TimekeepersHourglass.timeStasis.class) != null
 				|| buff(TimeStasis.class) != null) {
 			return;
@@ -1873,8 +1899,10 @@ public class Hero extends Char {
 				boolean[] v = Dungeon.level.visited;
 				boolean[] m = Dungeon.level.mapped;
 				boolean[] passable = new boolean[len];
+				//companions never plan a jump, chasms are left to the player's own hero
+				boolean noJumps = this != Party.local();
 				for (int i = 0; i < len; i++) {
-					passable[i] = p[i] && (v[i] || m[i]);
+					passable[i] = p[i] && (v[i] || m[i]) && !(noJumps && Dungeon.level.pit[i]);
 				}
 
 				PathFinder.Path newpath = Dungeon.findPath(this, target, passable, fieldOfView, true);
@@ -1944,7 +1972,11 @@ public class Hero extends Char {
 			return false;
 		}
 
-		if (fieldOfView == null || fieldOfView.length != Dungeon.level.length()){
+		//the player's own hero looks through the level's view, anyone else through one of their own
+		if (this == Party.local() && fieldOfView != Dungeon.level.heroFOV) {
+			fieldOfView = Dungeon.level.heroFOV;
+			Dungeon.level.updateFieldOfView( this, fieldOfView );
+		} else if (this != Party.local() && (fieldOfView == null || fieldOfView.length != Dungeon.level.length())) {
 			fieldOfView = new boolean[Dungeon.level.length()];
 			Dungeon.level.updateFieldOfView( this, fieldOfView );
 		}
@@ -1965,6 +1997,11 @@ public class Hero extends Char {
 			
 			curAction = new HeroAction.Alchemy( cell );
 			
+		} else if (ch instanceof Hero && ch != this) {
+
+			//another hero of the party: walk up to them and swap places, as with any friendly character
+			curAction = new HeroAction.Interact( ch );
+
 		} else if (ch instanceof Mob && (fieldOfView[cell] || Char.hasProp(ch, Property.OBJECT))) {
 
 			if (((Mob) ch).heroShouldInteract()) {
@@ -2026,6 +2063,16 @@ public class Hero extends Char {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Uses an item the way one of its buttons does, for a hero who has no interface of their own,
+	 * such as a computer played companion. Whatever the player at this machine was doing is left
+	 * alone. Must be called with the logic lock held.
+	 */
+	public void useItem( Item item, String action ) {
+		if (!isAlive() || !ready || action == null) return;
+		Dungeon.asHero( this, () -> item.execute( this, action ) );
 	}
 	
 	public void earnExp( int exp, Class source ) {
@@ -2117,8 +2164,8 @@ public class Hero extends Char {
 				if (lvl < Talent.tierLevelThresholds[Talent.MAX_TALENT_TIERS+1]){
 					GLog.newLine();
 					GLog.p( Messages.get(this, "new_talent") );
-					StatusPane.talentBlink = 10f;
-					WndHero.lastIdx = 1;
+					if (this == Party.local()) StatusPane.talentBlink = 10f;
+					if (this == Party.local()) WndHero.lastIdx = 1;
 				}
 			}
 			
@@ -2202,6 +2249,9 @@ public class Hero extends Char {
 			}
 		}
 
+		//choosing what to keep is a window for the player at this machine, so only their own hero gets it
+		if (ankh != null && !ankh.isBlessed() && this != Party.local()) ankh = null;
+
 		if (ankh != null) {
 			interrupt();
 
@@ -2256,9 +2306,35 @@ public class Hero extends Char {
 		
 		Actor.fixTime();
 		super.die( cause );
-		reallyDie( cause );
+		if (Party.anyAlive()) {
+			//the others carry on without this hero, whose things are left where they fell
+			ready = false;
+			dropBelongings();
+		} else {
+			reallyDie( cause );
+		}
 	}
 	
+	//Leaves everything the hero carried where they fell, for their companions to pick up
+	private void dropBelongings() {
+		ArrayList<Item> carried = new ArrayList<>( belongings.backpack.items );
+
+		//nothing stays cursed to someone who is gone, which is what a lost inventory tells equipment
+		Buff lost = Buff.affect( this, LostInventory.class );
+		for (Item item : new Item[]{ belongings.weapon, belongings.secondWep, belongings.armor,
+				belongings.artifact, belongings.misc, belongings.ring }) {
+			if (item == null) continue;
+			if (item instanceof EquipableItem) ((EquipableItem) item).doUnequip( this, false, false );
+			carried.add( item );
+		}
+		lost.detach();
+
+		belongings.clear();
+		for (Item item : carried) {
+			Dungeon.level.drop( item, pos );
+		}
+	}
+
 	public static void reallyDie( Object cause ) {
 		
 		int length = Dungeon.level.length();
@@ -2380,7 +2456,7 @@ public class Hero extends Char {
 			return;
 		}
 		
-		AttackIndicator.target(attackTarget);
+		if (this == Party.local()) AttackIndicator.target(attackTarget);
 		boolean wasEnemy = attackTarget.alignment == Alignment.ENEMY
 				|| (attackTarget instanceof Mimic && attackTarget.alignment == Alignment.NEUTRAL);
 
@@ -2406,8 +2482,8 @@ public class Hero extends Char {
 	@Override
 	public void onMotionComplete() {
 		GameScene.checkKeyHold();
-		//lets the other players in a LAN room see each step of a longer walk
-		Lan.announce();
+		//lets the other players in a LAN room see each step of a longer walk, but only of the player's own hero
+		if (this == Party.local()) Lan.announce();
 	}
 	
 	@Override

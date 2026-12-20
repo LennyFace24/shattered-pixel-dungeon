@@ -26,6 +26,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.LostInventory;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndQuickBag;
@@ -86,8 +87,11 @@ public class Bag extends Item implements Iterable<Item> {
 		grabItems(container);
 
 		//if there are any quickslot placeholders that match items in this bag, assign them
-		for (Item item : items) {
-			Dungeon.quickslot.replacePlaceholder(item);
+		//though the quickslots are the player's own, a companion's bag leaves them alone
+		if (container.owner == null || container.owner == Party.local()) {
+			for (Item item : items) {
+				Dungeon.quickslot.replacePlaceholder(item);
+			}
 		}
 
 		if (super.collect( container )) {

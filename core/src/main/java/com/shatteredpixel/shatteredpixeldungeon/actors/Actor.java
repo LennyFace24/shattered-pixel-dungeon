@@ -25,6 +25,8 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.TargetedCell;
 import com.watabou.noosa.Game;
@@ -106,6 +108,11 @@ public abstract class Actor implements Bundlable {
 
 	public void timeToNow() {
 		time = now;
+	}
+
+	//used so that a hero who stood waiting for their player acts from the present on, not from when they stopped
+	public void catchUp( float present ){
+		if (time < present) time = present;
 	}
 
 	//used when now is being cleared as a part of static fixTime()
@@ -202,9 +209,14 @@ public abstract class Actor implements Bundlable {
 	}
 	
 	public static void init() {
-		
-		add( Dungeon.hero );
-		
+
+		for (Hero hero : Party.heroes()) {
+			//the player's own hero stays in the run, dead or not, anyone else only while alive
+			if (hero == Party.local() || hero.isAlive()) {
+				add( hero );
+			}
+		}
+
 		for (Mob mob : Dungeon.level.mobs) {
 			add( mob );
 		}
@@ -236,7 +248,9 @@ public abstract class Actor implements Bundlable {
 	}
 
 	/*protected*/public void next() {
-		if (current == this) {
+		//the world can also be standing on a hero who has nothing to do, and anyone asking for
+		//a turn means it should get on with things instead
+		if (current == this || Party.isIdle( current )) {
 			current = null;
 		}
 	}
@@ -272,8 +286,13 @@ public abstract class Actor implements Bundlable {
 			if (!interrupted && !Game.switchingScene()) {
 				float earliest = Float.MAX_VALUE;
 
+				//heroes with nothing to do step aside, but only while another one still has something to do
+				boolean heroesIdle = Party.allIdle();
+
 				synchronized (Actor.class) {
 					for (Actor actor : all) {
+
+						if (!heroesIdle && Party.isIdle( actor )) continue;
 
 						//some actors will always go before others if time is equal.
 						if (actor.time < earliest ||
@@ -289,6 +308,10 @@ public abstract class Actor implements Bundlable {
 			if  (current != null) {
 
 				now = current.time;
+
+				//a hero that stood waiting for its player acts from now on, never in the past
+				Party.catchUpIdle( now );
+
 				Actor acting = current;
 
 				if (acting instanceof Char && ((Char) acting).sprite != null) {
@@ -311,8 +334,8 @@ public abstract class Actor implements Bundlable {
 					doNext = false;
 					current = null;
 				} else {
-					doNext = acting.act();
-					if (doNext && (Dungeon.hero == null || !Dungeon.hero.isAlive())) {
+					doNext = act( acting );
+					if (doNext && !Party.anyAlive()) {
 						doNext = false;
 						current = null;
 					}
@@ -343,6 +366,24 @@ public abstract class Actor implements Bundlable {
 			}
 
 		} while (keepActorThreadAlive);
+	}
+
+	/**
+	 * Runs one actor's turn. Nothing else may change the game while it runs, and the hero the turn
+	 * belongs to is "the hero" for its duration, so that the game's hero-centric code looks at them.
+	 */
+	private static boolean act( Actor acting ) {
+		Hero hero = acting instanceof Hero ? (Hero) acting
+				: acting instanceof Buff && ((Buff) acting).target instanceof Hero ? (Hero) ((Buff) acting).target
+				: null;
+
+		LogicLock.hold();
+		try {
+			if ( hero == null ) return acting.act();
+			return Dungeon.asHeroResult( hero, acting::act );
+		} finally {
+			LogicLock.release();
+		}
 	}
 	
 	public static void add( Actor actor ) {

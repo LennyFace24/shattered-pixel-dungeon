@@ -33,6 +33,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MindVision;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.RevealedArea;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Terror;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.cleric.PowerOfMany;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.huntress.SpiritHawk;
@@ -96,6 +97,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.function.Supplier;
 
 public class Dungeon {
 
@@ -182,7 +184,11 @@ public class Dungeon {
 	public static int challenges;
 	public static float mobsToChampion;
 
-	public static Hero hero;
+	/**
+	 * The hero whose code is running at this moment, see asHero. In between that is the hero played
+	 * at this machine. Swapped by the actor thread while it holds the logic lock.
+	 */
+	public static volatile Hero hero;
 	public static Level level;
 
 	public static QuickSlot quickslot = new QuickSlot();
@@ -280,10 +286,72 @@ public class Dungeon {
 
 		hero = new Hero();
 		hero.live();
+		Party.reset( hero );
 		
 		Badges.reset();
 		
 		GamesInProgress.selectedClass.initHero( hero );
+	}
+
+	/**
+	 * Runs code on behalf of the given hero: while it runs, the hero is "the hero" to all of the
+	 * game, and the level's field of view is theirs. Nearly all of the game's code is written for
+	 * one hero and reads Dungeon.hero, so this is what lets a second hero use it unchanged.
+	 * Must be called with the logic lock held, as the swap must never be seen half done.
+	 */
+	public static void asHero( Hero hero, Runnable code ) {
+		asHeroResult( hero, () -> {
+			code.run();
+			return true;
+		} );
+	}
+
+	/** The same, for code that returns something. */
+	public static <T> T asHeroResult( Hero hero, Supplier<T> code ) {
+
+		Hero heroWas = Dungeon.hero;
+		boolean[] viewWas = level == null ? null : level.heroFOV;
+
+		Dungeon.hero = hero;
+		Item.switchUser( hero );
+		if (level != null) {
+			if (hero == Party.local()) {
+				//the local hero looks through the level's own view
+				hero.fieldOfView = level.heroFOV;
+			} else {
+				//anyone else looks through a view of their own
+				if (hero.fieldOfView == null || hero.fieldOfView.length != level.length()) {
+					hero.fieldOfView = new boolean[level.length()];
+				}
+				level.heroFOV = hero.fieldOfView;
+			}
+		}
+
+		try {
+			return code.get();
+		} finally {
+			Dungeon.hero = heroWas;
+			Item.switchUser( heroWas );
+			if (level != null) level.heroFOV = viewWas;
+		}
+	}
+
+	/**
+	 * Runs code that gives items to someone who isn't the player's own hero, such as handing a
+	 * companion their starting gear or reading their saved belongings back. Items that arrive
+	 * take the place of matching placeholders in the quickslots, which belong to the player
+	 * alone, so the slots are put back the way they were afterwards.
+	 */
+	public static void keepQuickslots( Runnable code ) {
+		Item[] slots = new Item[QuickSlot.SIZE];
+		for (int i = 0; i < slots.length; i++) slots[i] = quickslot.getItem( i );
+
+		code.run();
+
+		for (int i = 0; i < slots.length; i++) {
+			quickslot.clearSlot( i );
+			if (slots[i] != null) quickslot.setSlot( i, slots[i] );
+		}
 	}
 
 	public static boolean isChallenged( int mask ) {
@@ -507,6 +575,17 @@ public class Dungeon {
 		
 		hero.curAction = hero.lastAction = null;
 
+		//everyone else arrives as well, wherever there is room next to the player's own hero
+		for (Hero other : Party.others()) {
+			if (!other.isAlive()) continue;
+			other.pos = freeCellBeside( level, pos );
+			other.curAction = other.lastAction = null;
+			other.resting = false;
+			other.ready = true;
+			Light otherLight = other.buff( Light.class );
+			other.viewDistance = otherLight == null ? level.viewDistance : Math.max( Light.DISTANCE, level.viewDistance );
+		}
+
 		observe();
 		try {
 			saveAll();
@@ -515,6 +594,25 @@ public class Dungeon {
 			/*This only catches IO errors. Yes, this means things can go wrong, and they can go wrong catastrophically.
 			But when they do the user will get a nice 'report this issue' dialogue, and I can fix the bug.*/
 		}
+	}
+
+	//A passable cell with nobody standing on it, as close to the given cell as there is one.
+	//Nothing a companion would rather not be told to walk to: no chasm, no pot, no stairs.
+	public static int freeCellBeside( Level level, int cell ) {
+		for (int range = 1; range <= 4; range++) {
+			for (int dx = -range; dx <= range; dx++) {
+				for (int dy = -range; dy <= range; dy++) {
+					//only the ring itself counts, everything inside was looked at before
+					if (Math.abs(dx) != range && Math.abs(dy) != range) continue;
+					int candidate = cell + dx + dy * level.width();
+					if (candidate < 0 || candidate >= level.length()) continue;
+					if (!level.passable[candidate] || level.pit[candidate]) continue;
+					if (level.map[candidate] == Terrain.ALCHEMY || level.getTransition(candidate) != null) continue;
+					if (Actor.findChar( candidate ) == null) return candidate;
+				}
+			}
+		}
+		return cell;
 	}
 
 	public static void dropToChasm( Item item ) {
@@ -635,6 +733,8 @@ public class Dungeon {
 			bundle.put( CHALLENGES, challenges );
 			bundle.put( MOBS_TO_CHAMPION, mobsToChampion );
 			bundle.put( HERO, hero );
+			//everyone else in the party, the player's own hero above is who the game continues from
+			Party.storeInBundle( bundle );
 			bundle.put( DEPTH, depth );
 			bundle.put( BRANCH, branch );
 
@@ -704,7 +804,8 @@ public class Dungeon {
 	}
 	
 	public static void saveAll() throws IOException {
-		if (hero != null && (hero.isAlive() || WndResurrect.instance != null)) {
+		//the run carries on as long as anyone in the party is still going
+		if (hero != null && (Party.anyAlive() || WndResurrect.instance != null)) {
 			
 			Actor.fixTime();
 			updateLevelExplored();
@@ -811,6 +912,7 @@ public class Dungeon {
 		
 		hero = null;
 		hero = (Hero)bundle.get( HERO );
+		keepQuickslots( () -> Party.restoreFromBundle( bundle, hero ) );
 		
 		depth = bundle.getInt( DEPTH );
 		branch = bundle.getInt( BRANCH );
@@ -895,10 +997,11 @@ public class Dungeon {
 
 	//default to recomputing based on max hero vision, in case vision just shrank/grew
 	public static void observe(){
-		int dist = Math.max(Dungeon.hero.viewDistance, 8);
-		dist *= 1f + 0.25f*Dungeon.hero.pointsInTalent(Talent.FARSIGHT);
+		Hero looking = hero;
+		int dist = Math.max(looking.viewDistance, 8);
+		dist *= 1f + 0.25f*looking.pointsInTalent(Talent.FARSIGHT);
 
-		if (Dungeon.hero.buff(MagicalSight.class) != null){
+		if (looking.buff(MagicalSight.class) != null){
 			dist = Math.max( dist, MagicalSight.DISTANCE );
 		}
 
@@ -907,14 +1010,49 @@ public class Dungeon {
 	
 	public static void observe( int dist ) {
 
-		if (level == null) {
+		if (level == null || hero == null) {
 			return;
 		}
-		
-		level.updateFieldOfView(hero, level.heroFOV);
 
-		int x = hero.pos % level.width();
-		int y = hero.pos / level.width();
+		//whoever's code asked for a look gets their view brought up to date
+		observe( hero, dist );
+
+		//and if that was another hero, the world may have changed around our own
+		Hero local = Party.local();
+		if (hero != local && local != null) {
+			observe( local, viewDistance( local ) );
+		}
+	}
+
+	//how far the given hero can see right now, see observe()
+	private static int viewDistance( Hero hero ) {
+		int dist = Math.max(hero.viewDistance, 8);
+		dist *= 1f + 0.25f*hero.pointsInTalent(Talent.FARSIGHT);
+
+		if (hero.buff(MagicalSight.class) != null){
+			dist = Math.max( dist, MagicalSight.DISTANCE );
+		}
+		return dist+1;
+	}
+
+	//Recomputes the view of the given hero. The explored map and the fog belong to the local hero
+	//alone, so for anyone else this only works out what they can see.
+	private static void observe( Hero viewer, int dist ) {
+
+		//the local hero looks through the level's own view, anyone else through one of their own
+		boolean local = viewer == Party.local();
+		if (local) {
+			viewer.fieldOfView = level.heroFOV;
+		} else if (viewer.fieldOfView == null || viewer.fieldOfView.length != level.length()) {
+			viewer.fieldOfView = new boolean[level.length()];
+		}
+		boolean[] view = viewer.fieldOfView;
+
+		level.updateFieldOfView(viewer, view);
+		if (!local) return;
+
+		int x = viewer.pos % level.width();
+		int y = viewer.pos / level.width();
 	
 		//left, right, top, bottom
 		int l = Math.max( 0, x - dist );
@@ -928,18 +1066,18 @@ public class Dungeon {
 		int pos = l + t * level.width();
 	
 		for (int i = t; i <= b; i++) {
-			BArray.or( level.visited, level.heroFOV, pos, width, level.visited );
+			BArray.or( level.visited, view, pos, width, level.visited );
 			pos+=level.width();
 		}
 
 		//always visit adjacent tiles, even if they aren't seen
 		for (int i : PathFinder.NEIGHBOURS9){
-			level.visited[hero.pos+i] = true;
+			level.visited[viewer.pos+i] = true;
 		}
 	
 		GameScene.updateFog(l, t, width, height);
 
-		if (hero.buff(MindVision.class) != null || hero.buff(DivineSense.DivineSenseTracker.class) != null){
+		if (viewer.buff(MindVision.class) != null || viewer.buff(DivineSense.DivineSenseTracker.class) != null){
 			for (Mob m : level.mobs.toArray(new Mob[0])){
 				if (m instanceof Mimic && m.alignment == Char.Alignment.NEUTRAL && ((Mimic) m).stealthy()){
 					continue;
@@ -948,45 +1086,45 @@ public class Dungeon {
 					continue;
 				}
 
-				BArray.or( level.visited, level.heroFOV, m.pos - 1 - level.width(), 3, level.visited );
-				BArray.or( level.visited, level.heroFOV, m.pos - 1, 3, level.visited );
-				BArray.or( level.visited, level.heroFOV, m.pos - 1 + level.width(), 3, level.visited );
+				BArray.or( level.visited, view, m.pos - 1 - level.width(), 3, level.visited );
+				BArray.or( level.visited, view, m.pos - 1, 3, level.visited );
+				BArray.or( level.visited, view, m.pos - 1 + level.width(), 3, level.visited );
 				//updates adjacent cells too
 				GameScene.updateFog(m.pos, 2);
 			}
 		}
 
-		if (hero.buff(Awareness.class) != null){
+		if (viewer.buff(Awareness.class) != null){
 			for (Heap h : level.heaps.valueList()){
-				BArray.or( level.visited, level.heroFOV, h.pos - 1 - level.width(), 3, level.visited );
-				BArray.or( level.visited, level.heroFOV, h.pos - 1, 3, level.visited );
-				BArray.or( level.visited, level.heroFOV, h.pos - 1 + level.width(), 3, level.visited );
+				BArray.or( level.visited, view, h.pos - 1 - level.width(), 3, level.visited );
+				BArray.or( level.visited, view, h.pos - 1, 3, level.visited );
+				BArray.or( level.visited, view, h.pos - 1 + level.width(), 3, level.visited );
 				GameScene.updateFog(h.pos, 2);
 			}
 		}
 
-		for (TalismanOfForesight.CharAwareness c : hero.buffs(TalismanOfForesight.CharAwareness.class)){
+		for (TalismanOfForesight.CharAwareness c : viewer.buffs(TalismanOfForesight.CharAwareness.class)){
 			Char ch = (Char) Actor.findById(c.charID);
 			if (ch == null || !ch.isAlive() || Char.hasProp(ch, Char.Property.OBJECT)) continue;
-			BArray.or( level.visited, level.heroFOV, ch.pos - 1 - level.width(), 3, level.visited );
-			BArray.or( level.visited, level.heroFOV, ch.pos - 1, 3, level.visited );
-			BArray.or( level.visited, level.heroFOV, ch.pos - 1 + level.width(), 3, level.visited );
+			BArray.or( level.visited, view, ch.pos - 1 - level.width(), 3, level.visited );
+			BArray.or( level.visited, view, ch.pos - 1, 3, level.visited );
+			BArray.or( level.visited, view, ch.pos - 1 + level.width(), 3, level.visited );
 			GameScene.updateFog(ch.pos, 2);
 		}
 
-		for (TalismanOfForesight.HeapAwareness h : hero.buffs(TalismanOfForesight.HeapAwareness.class)){
+		for (TalismanOfForesight.HeapAwareness h : viewer.buffs(TalismanOfForesight.HeapAwareness.class)){
 			if (Dungeon.depth != h.depth || Dungeon.branch != h.branch) continue;
-			BArray.or( level.visited, level.heroFOV, h.pos - 1 - level.width(), 3, level.visited );
-			BArray.or( level.visited, level.heroFOV, h.pos - 1, 3, level.visited );
-			BArray.or( level.visited, level.heroFOV, h.pos - 1 + level.width(), 3, level.visited );
+			BArray.or( level.visited, view, h.pos - 1 - level.width(), 3, level.visited );
+			BArray.or( level.visited, view, h.pos - 1, 3, level.visited );
+			BArray.or( level.visited, view, h.pos - 1 + level.width(), 3, level.visited );
 			GameScene.updateFog(h.pos, 2);
 		}
 
-		for (RevealedArea a : hero.buffs(RevealedArea.class)){
+		for (RevealedArea a : viewer.buffs(RevealedArea.class)){
 			if (Dungeon.depth != a.depth || Dungeon.branch != a.branch) continue;
-			BArray.or( level.visited, level.heroFOV, a.pos - 1 - level.width(), 3, level.visited );
-			BArray.or( level.visited, level.heroFOV, a.pos - 1, 3, level.visited );
-			BArray.or( level.visited, level.heroFOV, a.pos - 1 + level.width(), 3, level.visited );
+			BArray.or( level.visited, view, a.pos - 1 - level.width(), 3, level.visited );
+			BArray.or( level.visited, view, a.pos - 1, 3, level.visited );
+			BArray.or( level.visited, view, a.pos - 1 + level.width(), 3, level.visited );
 			GameScene.updateFog(a.pos, 2);
 		}
 
@@ -1011,7 +1149,7 @@ public class Dungeon {
 				pos = l + t * level.width();
 
 				for (int i = t; i <= b; i++) {
-					BArray.or( level.visited, level.heroFOV, pos, width, level.visited );
+					BArray.or( level.visited, view, pos, width, level.visited );
 					pos+=level.width();
 				}
 				GameScene.updateFog(ch.pos, dist);

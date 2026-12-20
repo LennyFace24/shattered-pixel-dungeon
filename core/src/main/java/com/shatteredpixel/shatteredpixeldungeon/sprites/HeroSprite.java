@@ -26,6 +26,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.HeroDisguise;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.watabou.gltextures.SmartTexture;
 import com.watabou.gltextures.TextureCache;
@@ -51,18 +52,23 @@ public class HeroSprite extends CharSprite {
 
 	public HeroSprite() {
 		super();
-		
-		texture( Dungeon.hero.heroClass.spritesheet() );
+	}
+
+	@Override
+	public void link( Char ch ) {
+		texture( ((Hero) ch).heroClass.spritesheet() );
+		//the animations are drawn for whoever this is a sprite of, which is what the link tells
+		this.ch = ch;
 		updateArmor();
-		
-		link( Dungeon.hero );
+
+		super.link( ch );
 
 		if (ch.isAlive())
 			idle();
 		else
 			die();
 	}
-
+	
 	public void disguise(HeroClass cls){
 		texture( cls.spritesheet() );
 		updateArmor();
@@ -70,7 +76,7 @@ public class HeroSprite extends CharSprite {
 	
 	public void updateArmor() {
 
-		TextureFilm film = new TextureFilm( tiers(), Dungeon.hero.tier(), FRAME_WIDTH, FRAME_HEIGHT );
+		TextureFilm film = new TextureFilm( tiers(), ch.tier(), FRAME_WIDTH, FRAME_HEIGHT );
 		
 		idle = new Animation( 1, true );
 		idle.frames( film, 0, 0, 0, 1, 0, 0, 1, 1 );
@@ -95,16 +101,21 @@ public class HeroSprite extends CharSprite {
 		read = new Animation( 20, false );
 		read.frames( film, 19, 20, 20, 20, 20, 20, 20, 20, 20, 19 );
 		
-		if (Dungeon.hero.isAlive())
+		if (ch.isAlive())
 			idle();
 		else
 			die();
 	}
-	
+
+	//whether the camera should follow this sprite, which it only does for the player's own hero
+	private boolean followed() {
+		return ch instanceof Hero && ch == Party.local();
+	}
+
 	@Override
 	public void place( int p ) {
 		super.place( p );
-		if (Game.scene() instanceof GameScene) Camera.main.panFollow(this, 5f);
+		if (followed() && Game.scene() instanceof GameScene) Camera.main.panFollow(this, 5f);
 	}
 
 	@Override
@@ -113,7 +124,7 @@ public class HeroSprite extends CharSprite {
 		if (ch != null && ch.flying) {
 			play( fly );
 		}
-		Camera.main.panFollow(this, 20f);
+		if (followed()) Camera.main.panFollow(this, 20f);
 	}
 
 	@Override
@@ -128,7 +139,7 @@ public class HeroSprite extends CharSprite {
 	public void jump( int from, int to, float height, float duration,  Callback callback ) {
 		super.jump( from, to, height, duration, callback );
 		play( fly );
-		Camera.main.panFollow(this, 20f);
+		if (followed()) Camera.main.panFollow(this, 20f);
 	}
 
 	public synchronized void read() {

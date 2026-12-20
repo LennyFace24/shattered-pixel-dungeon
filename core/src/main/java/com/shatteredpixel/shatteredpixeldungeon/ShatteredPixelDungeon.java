@@ -22,6 +22,7 @@
 package com.shatteredpixel.shatteredpixeldungeon;
 
 import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.actors.LogicLock;
 import com.shatteredpixel.shatteredpixeldungeon.net.Net;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
@@ -77,10 +78,13 @@ public class ShatteredPixelDungeon extends Game {
 	}
 
 	@Override
-	public void render() {
-		//network messages are always handled on the render thread, before anything else in the frame
-		Net.update();
-		super.render();
+	protected void step() {
+		//the frame's logic must never run in the middle of an actor's turn, see LogicLock
+		LogicLock.with( () -> {
+			//network messages are always handled on the render thread, before anything else in the frame
+			Net.update();
+			super.step();
+		} );
 	}
 
 	@Override

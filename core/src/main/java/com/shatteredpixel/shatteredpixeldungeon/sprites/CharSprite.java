@@ -24,6 +24,8 @@ package com.shatteredpixel.shatteredpixeldungeon.sprites;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.effects.DarkBlock;
 import com.shatteredpixel.shatteredpixeldungeon.effects.EmoIcon;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Flare;
@@ -154,7 +156,8 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 		turnTo( ch.pos, Random.Int( Dungeon.level.length() ) );
 		renderShadow = true;
 		
-		if (ch != Dungeon.hero) {
+		//only the player's own hero goes without a health bar
+		if (!(ch instanceof Hero && ch == Party.local())) {
 			if (health == null) {
 				health = new CharHealthIndicator(ch);
 			} else {
@@ -819,7 +822,7 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 				GameScene.ripple( ch.pos );
 			}
 			if (jumpCallback != null) {
-				jumpCallback.call();
+				onTurn( jumpCallback );
 			}
 			GameScene.sortMobSprites();
 
@@ -830,7 +833,7 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 
 				motion.killAndErase();
 				motion = null;
-				if (ch != null) ch.onMotionComplete();
+				onTurn( ch == null ? null : ch::onMotionComplete );
 
 				GameScene.sortMobSprites();
 				notifyAll();
@@ -845,21 +848,34 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 		if (animCallback != null) {
 			Callback executing = animCallback;
 			animCallback = null;
-			executing.call();
+			onTurn( executing );
 		} else {
 			
 			if (anim == attack) {
 				
 				idle();
-				ch.onAttackComplete();
+				onTurn( ch == null ? null : ch::onAttackComplete );
 				
 			} else if (anim == operate) {
 				
 				idle();
-				ch.onOperateComplete();
+				onTurn( ch == null ? null : ch::onOperateComplete );
 				
 			}
 			
+		}
+	}
+
+	/**
+	 * Calls back into a character's turn from an animation. The rest of a hero's turn has to still
+	 * see them as "the hero", just as when the animation started.
+	 */
+	private void onTurn( Callback callback ) {
+		if (callback == null) return;
+		if (ch instanceof Hero) {
+			Dungeon.asHero( (Hero) ch, callback::call );
+		} else {
+			callback.call();
 		}
 	}
 

@@ -32,6 +32,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Belongings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
@@ -59,6 +60,7 @@ import com.watabou.utils.Reflection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 
 public class Item implements Bundlable {
 
@@ -158,7 +160,8 @@ public class Item implements Bundlable {
 	
 	public void execute( Hero hero, String action ) {
 
-		GameScene.cancel();
+		//only the player's own hero has a tap or a walk waiting, which using something cuts short
+		if (hero == Party.local()) GameScene.cancel();
 		curUser = hero;
 		curItem = this;
 		
@@ -274,7 +277,10 @@ public class Item implements Bundlable {
 		}
 
 		items.add( this );
-		Dungeon.quickslot.replacePlaceholder(this);
+		//the quickslots are the player's own, nothing a companion picks up goes into them
+		if (container.owner == null || container.owner == Party.local()) {
+			Dungeon.quickslot.replacePlaceholder(this);
+		}
 		Collections.sort( items, itemComparator );
 		updateQuickslot();
 		return true;
@@ -643,15 +649,17 @@ public class Item implements Bundlable {
 	public void cast( final Hero user, final int dst ) {
 		
 		final int cell = throwPos( user, dst );
-		Net.sendAnim( NetProtocol.ZAP, cell );
+		if (user == Party.local()) {
+			Net.sendAnim( NetProtocol.ZAP, cell );
+			QuickSlotButton.target( Actor.findChar( cell ) );
+		}
 		user.sprite.zap( cell );
 		user.busy();
 
 		throwSound();
 
 		Char enemy = Actor.findChar( cell );
-		QuickSlotButton.target(enemy);
-		
+
 		final float delay = castDelay(user, cell);
 
 		if (enemy != null) {
@@ -715,6 +723,27 @@ public class Item implements Bundlable {
 	
 	protected static Hero curUser = null;
 	protected static Item curItem = null;
+
+	//what a hero had in use before another one's code took the two above over, keyed by hero
+	private static final IdentityHashMap<Hero, Object[]> usedBefore = new IdentityHashMap<>();
+	//whose the two above are right now, null being the player's own hero
+	private static Hero useOwner;
+
+	/**
+	 * Hands "the item in use" over to a hero, as it belongs to whoever's code is running at the
+	 * moment: the player's own hero, or a companion's. What the one before had stays saved for
+	 * them until they are back. Called by Dungeon.asHero, so with the logic lock held.
+	 */
+	public static void switchUser( Hero hero ) {
+		//the player's own hero has no need for a place of their own, nothing runs before or after them
+		if (hero == Party.local()) hero = null;
+		usedBefore.put( useOwner, new Object[]{ curUser, curItem } );
+		Object[] saved = usedBefore.remove( hero );
+		curUser = saved == null ? null : (Hero) saved[0];
+		curItem = saved == null ? null : (Item) saved[1];
+		useOwner = hero;
+	}
+
 	public void setCurrent( Hero hero ){
 		curUser = hero;
 		curItem = this;

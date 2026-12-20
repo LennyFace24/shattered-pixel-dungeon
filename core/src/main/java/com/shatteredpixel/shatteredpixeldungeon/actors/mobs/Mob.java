@@ -50,6 +50,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Terror;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.ArmorAbility;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.cleric.PowerOfMany;
@@ -354,6 +355,15 @@ public abstract class Mob extends Char {
 	//FIXME this is sort of a band-aid correction for allies needing more intelligent behaviour
 	protected boolean intelligentAlly = false;
 	
+	/** Every hero of the party that this mob can make out, to go after. */
+	private void addVisibleHeroes( HashSet<Char> enemies ) {
+		for (Hero hero : Party.alive()) {
+			if (fieldOfView[hero.pos] && hero.invisible <= 0) {
+				enemies.add( hero );
+			}
+		}
+	}
+
 	protected Char chooseEnemy() {
 
 		Dread dread = buff( Dread.class );
@@ -433,10 +443,8 @@ public abstract class Mob extends Char {
 						}
 					
 					if (enemies.isEmpty()) {
-						//try to find the hero third
-						if (fieldOfView[Dungeon.hero.pos] && Dungeon.hero.invisible <= 0) {
-							enemies.add(Dungeon.hero);
-						}
+						//try to find a hero third
+						addVisibleHeroes( enemies );
 					}
 				}
 				
@@ -460,10 +468,8 @@ public abstract class Mob extends Char {
 					if (mob.alignment == Alignment.ALLY && fieldOfView[mob.pos] && mob.invisible <= 0)
 						enemies.add(mob);
 
-				//and look for the hero
-				if (fieldOfView[Dungeon.hero.pos] && Dungeon.hero.invisible <= 0) {
-					enemies.add(Dungeon.hero);
-				}
+				//and look for the heroes
+				addVisibleHeroes( enemies );
 				
 			}
 
@@ -501,13 +507,13 @@ public abstract class Mob extends Char {
 					} else if ((canAttack(curr) && !canAttack(closest))
 							|| (currDist < closestDist)){
 						closest = curr;
-					} else if ( curr == Dungeon.hero &&
+					} else if ( curr instanceof Hero &&
 							(currDist == closestDist) || (canAttack(curr) && canAttack(closest))){
 						closest = curr;
 					}
 				}
-				//if we were going to target the hero, but an afterimage exists, target that instead
-				if (closest == Dungeon.hero){
+				//if we were going to target a hero, but an afterimage exists, target that instead
+				if (closest instanceof Hero){
 					for (Char ch : enemies){
 						if (ch instanceof Feint.AfterImage){
 							closest = ch;
@@ -882,7 +888,7 @@ public abstract class Mob extends Char {
 			int restoration = Math.min(damage, HP+shielding());
 			
 			//physical damage that doesn't come from the hero is less effective
-			if (enemy != Dungeon.hero){
+			if (!(enemy instanceof Hero)){
 				restoration = Math.round(restoration * 0.4f*Dungeon.hero.pointsInTalent(Talent.SOUL_SIPHON)/3f);
 			}
 			if (restoration > 0) {
@@ -909,7 +915,7 @@ public abstract class Mob extends Char {
 	}
 
 	public boolean surprisedBy( Char enemy, boolean attacking ){
-		return enemy == Dungeon.hero
+		return enemy instanceof Hero
 				&& (enemy.invisible > 0 || !enemySeen || (fieldOfView != null && fieldOfView.length == Dungeon.level.length() && !fieldOfView[enemy.pos]))
 				&& (!attacking || enemy.canSurpriseAttack());
 	}
@@ -975,7 +981,7 @@ public abstract class Mob extends Char {
 			GameScene.updateFog(pos, 2);
 		}
 
-		if (Dungeon.hero.isAlive()) {
+		if (Party.anyAlive()) {
 			
 			if (alignment == Alignment.ENEMY) {
 				Statistics.enemiesSlain++;
@@ -986,34 +992,39 @@ public abstract class Mob extends Char {
 
 				AscensionChallenge.processEnemyKill(this);
 				
-				int exp = Dungeon.hero.lvl <= maxLvl ? EXP : 0;
+				//everyone still going gets the whole of the experience, whoever landed the blow
+				for (Hero hero : Party.alive()) {
+					Dungeon.asHero( hero, () -> {
+						int exp = hero.lvl <= maxLvl ? EXP : 0;
 
-				//during ascent, under-levelled enemies grant 10 xp each until level 30
-				// after this enemy kills which reduce the amulet curse still grant 10 effective xp
-				// for the purposes of on-exp effects, see AscensionChallenge.processEnemyKill
-				if (Dungeon.hero.buff(AscensionChallenge.class) != null &&
-						exp == 0 && maxLvl > 0 && EXP > 0 && Dungeon.hero.lvl < Hero.MAX_LEVEL){
-					exp = Math.round(10 * spawningWeight());
-				}
+						//during ascent, under-levelled enemies grant 10 xp each until level 30
+						// after this enemy kills which reduce the amulet curse still grant 10 effective xp
+						// for the purposes of on-exp effects, see AscensionChallenge.processEnemyKill
+						if (hero.buff(AscensionChallenge.class) != null &&
+								exp == 0 && maxLvl > 0 && EXP > 0 && hero.lvl < Hero.MAX_LEVEL){
+							exp = Math.round(10 * spawningWeight());
+						}
 
-				if (exp > 0) {
-					Dungeon.hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(exp), FloatingText.EXPERIENCE);
-				}
-				Dungeon.hero.earnExp(exp, getClass());
-				//in the vault level we manually progress ring IDing. 5 enemies defeated to an ID
-				if (exp == 0 && Dungeon.level instanceof VaultLevel){
-					Item ring = Dungeon.hero.belongings.ring();
-					if (ring != null){
-						ring.onHeroGainExp(0.2f, Dungeon.hero);
-					}
-					Item misc = Dungeon.hero.belongings.misc();
-					if (misc instanceof Ring){
-						misc.onHeroGainExp(0.2f, Dungeon.hero);
-					}
-				}
+						if (exp > 0 && hero.sprite != null) {
+							hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(exp), FloatingText.EXPERIENCE);
+						}
+						hero.earnExp(exp, getClass());
+						//in the vault level we manually progress ring IDing. 5 enemies defeated to an ID
+						if (exp == 0 && Dungeon.level instanceof VaultLevel){
+							Item ring = hero.belongings.ring();
+							if (ring != null){
+								ring.onHeroGainExp(0.2f, hero);
+							}
+							Item misc = hero.belongings.misc();
+							if (misc instanceof Ring){
+								misc.onHeroGainExp(0.2f, hero);
+							}
+						}
 
-				if (Dungeon.hero.subClass == HeroSubClass.MONK){
-					Buff.affect(Dungeon.hero, MonkEnergy.class).gainEnergy(this);
+						if (hero.subClass == HeroSubClass.MONK){
+							Buff.affect(hero, MonkEnergy.class).gainEnergy(this);
+						}
+					} );
 				}
 			}
 		}
