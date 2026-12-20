@@ -126,6 +126,29 @@ public class PartyTest {
 	}
 
 	@Test
+	public void theWorldGoesOnOnlyForAHeroWithSomethingToDo() {
+		Hero local = hero( HeroClass.WARRIOR, false );
+		Party.reset( local );
+		assertFalse( Party.anyBusy() );
+
+		local.curAction = new HeroAction.Move( local.pos + 1 );
+		assertTrue( Party.anyBusy() );
+
+		//in the middle of a move, which hasn't asked for its next turn yet
+		local.curAction = null;
+		local.ready = false;
+		assertTrue( Party.anyBusy() );
+
+		local.ready = true;
+		assertFalse( Party.anyBusy() );
+
+		//a dead hero never keeps the world going
+		local.HP = 0;
+		local.ready = false;
+		assertFalse( Party.anyBusy() );
+	}
+
+	@Test
 	public void idleHeroesAreMovedOnToThePresent() {
 		Hero local = hero( HeroClass.WARRIOR, false );
 		Party.reset( local );

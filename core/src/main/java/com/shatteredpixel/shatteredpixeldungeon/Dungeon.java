@@ -307,19 +307,29 @@ public class Dungeon {
 		} );
 	}
 
+	//the level's own view, which is the local hero's, remembered while someone else's is swapped in
+	private static boolean[] levelView;
+
 	/** The same, for code that returns something. */
 	public static <T> T asHeroResult( Hero hero, Supplier<T> code ) {
 
 		Hero heroWas = Dungeon.hero;
 		boolean[] viewWas = level == null ? null : level.heroFOV;
+		boolean local = hero == Party.local();
 
 		Dungeon.hero = hero;
 		Item.switchUser( hero );
 		if (level != null) {
-			if (hero == Party.local()) {
-				//the local hero looks through the level's own view
-				hero.fieldOfView = level.heroFOV;
+			if (local) {
+				//the local hero looks through the level's own view, also when this runs on the
+				//back of another hero's turn, whose view the level is showing then
+				boolean[] own = levelView == null || levelView.length != level.length() ? level.heroFOV : levelView;
+				hero.fieldOfView = own;
+				level.heroFOV = own;
 			} else {
+				if (heroWas == Party.local() && viewWas != null) {
+					levelView = viewWas;
+				}
 				//anyone else looks through a view of their own
 				if (hero.fieldOfView == null || hero.fieldOfView.length != level.length()) {
 					hero.fieldOfView = new boolean[level.length()];
@@ -334,6 +344,7 @@ public class Dungeon {
 			Dungeon.hero = heroWas;
 			Item.switchUser( heroWas );
 			if (level != null) level.heroFOV = viewWas;
+			if (!local && heroWas == Party.local()) levelView = null;
 		}
 	}
 
@@ -1021,7 +1032,7 @@ public class Dungeon {
 		//and if that was another hero, the world may have changed around our own
 		Hero local = Party.local();
 		if (hero != local && local != null) {
-			observe( local, viewDistance( local ) );
+			asHero( local, () -> observe( local, viewDistance( local ) ) );
 		}
 	}
 

@@ -1783,8 +1783,10 @@ public class Hero extends Char {
 					} else if (distance(target) > distance(m)) {
 						target = m;
 					}
-					if (m instanceof Snake && Dungeon.level.distance(m.pos, pos) <= 4
-							&& !Document.ADVENTURERS_GUIDE.isPageRead(Document.GUIDE_EXAMINING)){
+				//the guide's tips are for the player at this machine, not for a companion
+				if (this == Party.local()
+						&& m instanceof Snake && Dungeon.level.distance(m.pos, pos) <= 4
+						&& !Document.ADVENTURERS_GUIDE.isPageRead(Document.GUIDE_EXAMINING)){
 						GameScene.flashForDocument(Document.ADVENTURERS_GUIDE, Document.GUIDE_EXAMINING);
 						//we set to read here to prevent this message popping up a bunch
 						Document.ADVENTURERS_GUIDE.readPage(Document.GUIDE_EXAMINING);
@@ -2783,8 +2785,10 @@ public class Hero extends Char {
 
 	@Override
 	public void next() {
+		//a hero's next turn is asked for from all over, by a tap as much as by an animation ending,
+		//so the world gets going again even when it stands on someone who went idle before them
 		if (isAlive())
-			super.next();
+			claimTurn();
 	}
 
 	public static interface Doom {

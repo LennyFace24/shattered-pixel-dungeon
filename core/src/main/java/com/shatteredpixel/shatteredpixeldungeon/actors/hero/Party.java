@@ -109,6 +109,18 @@ public final class Party {
 		return true;
 	}
 
+	/**
+	 * Whether any hero still has something to do, so that the world has to go on for them. A hero
+	 * who has ended their turn without asking for the next one is waiting on something, and is
+	 * counted as having nothing to do until they ask.
+	 */
+	public static boolean anyBusy() {
+		for (Hero hero : heroes) {
+			if (!hero.isWaiting() && !isIdle( hero )) return true;
+		}
+		return false;
+	}
+
 	/** Moves heroes waiting for their players on to the given time, so that they never act in the past. */
 	public static void catchUpIdle( float time ) {
 		for (Hero hero : heroes) {

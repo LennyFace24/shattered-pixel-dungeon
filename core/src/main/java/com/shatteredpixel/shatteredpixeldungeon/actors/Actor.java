@@ -119,6 +119,15 @@ public abstract class Actor implements Bundlable {
 	public void fixTime(float decrement){
 		time -= decrement;
 	}
+
+	//set when a turn ended without asking for the next one, so that the world leaves the actor
+	//alone until it asks, see next()
+	private boolean waiting;
+
+	/** Whether this actor has ended its turn without asking for the next one. */
+	public boolean isWaiting() {
+		return waiting;
+	}
 	
 	protected void diactivate() {
 		time = Float.MAX_VALUE;
@@ -213,6 +222,8 @@ public abstract class Actor implements Bundlable {
 		for (Hero hero : Party.heroes()) {
 			//the player's own hero stays in the run, dead or not, anyone else only while alive
 			if (hero == Party.local() || hero.isAlive()) {
+				//whatever they were waiting on is gone with the old level
+				hero.waiting = false;
 				add( hero );
 			}
 		}
@@ -248,9 +259,20 @@ public abstract class Actor implements Bundlable {
 	}
 
 	/*protected*/public void next() {
-		//the world can also be standing on a hero who has nothing to do, and anyone asking for
-		//a turn means it should get on with things instead
-		if (current == this || Party.isIdle( current )) {
+		waiting = false;
+		if (current == this) {
+			current = null;
+		}
+	}
+
+	/**
+	 * Asks for the next turn as next() does, and also gets the world going again when it was
+	 * standing on someone else who has nothing to do about it. For heroes, whose orders come in
+	 * from outside the actor thread: a tap for the player's own, a decision for a companion.
+	 */
+	protected void claimTurn() {
+		waiting = false;
+		if (current == this || current != null && (current.waiting || Party.isIdle( current ))) {
 			current = null;
 		}
 	}
@@ -292,6 +314,9 @@ public abstract class Actor implements Bundlable {
 				synchronized (Actor.class) {
 					for (Actor actor : all) {
 
+						//someone who stopped in the middle of something waits to be told to go on,
+						//and anyone with nothing to do steps aside while another hero still has something to do
+						if (actor.waiting && !Party.isIdle( actor )) continue;
 						if (!heroesIdle && Party.isIdle( actor )) continue;
 
 						//some actors will always go before others if time is equal.
@@ -305,14 +330,14 @@ public abstract class Actor implements Bundlable {
 				}
 			}
 
-			if  (current != null) {
+			Actor acting = current;
 
-				now = current.time;
+			if  (acting != null) {
+
+				now = acting.time;
 
 				//a hero that stood waiting for its player acts from now on, never in the past
 				Party.catchUpIdle( now );
-
-				Actor acting = current;
 
 				if (acting instanceof Char && ((Char) acting).sprite != null) {
 					// If it's character's turn to act, but its sprite
@@ -345,22 +370,32 @@ public abstract class Actor implements Bundlable {
 			}
 
 			if (!doNext){
-				synchronized (Thread.currentThread()) {
-					
-					interrupted = interrupted || Thread.interrupted();
-					
-					if (interrupted){
-						current = null;
-						interrupted = false;
-					}
 
-					//signals to the gamescene that actor processing is finished for now
-					Thread.currentThread().notify();
-					
-					try {
-						Thread.currentThread().wait();
-					} catch (InterruptedException e) {
-						interrupted = true;
+				//whoever stopped without asking for their next turn is left alone until they do
+				if (acting != null && current == acting) {
+					acting.waiting = true;
+				}
+
+				//the world stands still only once no hero has anything queued anymore: one who has
+				//only just gone idle mustn't stop it while another is still in the middle of a move
+				if (current == null || !Party.anyBusy()) {
+					synchronized (Thread.currentThread()) {
+
+						interrupted = interrupted || Thread.interrupted();
+
+						if (interrupted){
+							current = null;
+							interrupted = false;
+						}
+
+						//signals to the gamescene that actor processing is finished for now
+						Thread.currentThread().notify();
+
+						try {
+							Thread.currentThread().wait();
+						} catch (InterruptedException e) {
+							interrupted = true;
+						}
 					}
 				}
 			}
