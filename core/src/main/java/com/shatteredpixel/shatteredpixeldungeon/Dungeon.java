@@ -1071,8 +1071,8 @@ public class Dungeon {
 		return dist+1;
 	}
 
-	//Recomputes the view of the given hero. The explored map and the fog belong to the local hero
-	//alone, so for anyone else this only works out what they can see.
+	//Recomputes the view of the given hero. The explored floor belongs to the whole party, whoever's
+	//eyes saw it. The fog on screen is the local hero's alone, so for anyone else that is left out.
 	private static void observe( Hero viewer, int dist ) {
 
 		//the local hero looks through the level's own view, anyone else through one of their own
@@ -1085,7 +1085,6 @@ public class Dungeon {
 		boolean[] view = viewer.fieldOfView;
 
 		level.updateFieldOfView(viewer, view);
-		if (!local) return;
 
 		int x = viewer.pos % level.width();
 		int y = viewer.pos / level.width();
@@ -1112,6 +1111,9 @@ public class Dungeon {
 		}
 	
 		GameScene.updateFog(l, t, width, height);
+
+		//from here on it is about what the fog shows on this screen, which is the local hero's alone
+		if (!local) return;
 
 		if (viewer.buff(MindVision.class) != null || viewer.buff(DivineSense.DivineSenseTracker.class) != null){
 			for (Mob m : level.mobs.toArray(new Mob[0])){

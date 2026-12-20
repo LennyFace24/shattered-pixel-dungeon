@@ -164,6 +164,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.Ballistica;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
 import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanMirror;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AlchemyScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
@@ -357,6 +358,40 @@ public class Hero extends Char {
 		STR = bundle.getInt( STRENGTH );
 
 		belongings.restoreFromBundle( bundle );
+	}
+
+	/**
+	 * Reads a hero's state back straight into this one, as the host of a LAN room has them
+	 * when they are played at another machine. The hero stays the same object, which is what
+	 * everything on screen holds on to. Buffs and belongings come back as new objects, so
+	 * they are read into a stand-in first and handed over from there.
+	 */
+	public void refreshFromBundle( Bundle bundle ) {
+		Hero standIn = new Hero();
+		standIn.restoreFromBundle( bundle );
+
+		for (Buff buff : buffs()) remove( buff );
+
+		lvl = standIn.lvl;
+		exp = standIn.exp;
+		HTBoost = standIn.HTBoost;
+		pos = standIn.pos;
+		previousPos = standIn.previousPos;
+		HP = standIn.HP;
+		HT = standIn.HT;
+		//among them whatever their gear attached to the stand-in while it was read back
+		for (Buff buff : standIn.buffs()) reattach( buff );
+		heroClass = standIn.heroClass;
+		bot = standIn.bot;
+		subClass = standIn.subClass;
+		armorAbility = standIn.armorAbility;
+		Talent.restoreTalentsFromBundle( bundle, this );
+		attackSkill = standIn.attackSkill;
+		defenseSkill = standIn.defenseSkill;
+		STR = standIn.STR;
+
+		belongings = standIn.belongings;
+		belongings.own( this );
 	}
 	
 	public static void preview( GamesInProgress.Info info, Bundle bundle ) {
@@ -1971,8 +2006,11 @@ public class Hero extends Char {
 			return false;
 		}
 
-		//the hero of a player whose game goes on at the host's machine is in nobody's hands here
-		if (Lan.mirroring()) return false;
+		//the hero of a player whose game goes on at the host's machine is only sent there to act
+		if (Lan.mirroring()) {
+			LanMirror.orderCell( cell );
+			return false;
+		}
 
 		//the player's own hero looks through the level's view, anyone else through one of their own
 		if (this == Party.local() && fieldOfView != Dungeon.level.heroFOV) {

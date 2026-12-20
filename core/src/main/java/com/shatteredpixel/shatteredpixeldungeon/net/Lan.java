@@ -135,11 +135,24 @@ public class Lan implements Net.Listener {
 		LanHost.enteredLevel();
 	}
 
+	/** Called just before the dungeon scene goes away. */
+	public static void leftLevel() {
+		LanHost.leftLevel();
+		LanMirror.leftLevel();
+	}
+
 	/** Called once a frame by the game, with the logic held. */
 	public static void update() {
-		if ( startingIn <= 0 || !Net.isHost() ) return;
-		startingIn -= Game.elapsed;
-		if ( startingIn <= 0 ) startGame();
+		if ( !Net.isHost() ) return;
+
+		//a run asked for from the command line begins once the others had time to join
+		if ( startingIn > 0 ) {
+			startingIn -= Game.elapsed;
+			if ( startingIn <= 0 ) startGame();
+		}
+
+		//and the host's game tells the others what its floor is like
+		LanHost.tick( Game.elapsed );
 	}
 
 	// **********************
@@ -312,7 +325,12 @@ public class Lan implements Net.Listener {
 
 	@Override
 	public void onGame( int from, JSONObject msg ) {
-		if ( !Net.isHost() ) LanMirror.receive( msg );
+		//orders come in on the host's side, and everything else goes out from there
+		if ( Net.isHost() ) {
+			LanHost.order( from, msg );
+		} else {
+			LanMirror.receive( msg );
+		}
 	}
 
 	@Override

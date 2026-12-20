@@ -189,6 +189,11 @@ public abstract class Actor implements Bundlable {
 
 	private static float now = 0;
 	
+	/** Puts the world's clock where the host of a LAN room has it, for whoever only shows that game. */
+	public static void setTime( float time ) {
+		now = time;
+	}
+
 	public static float now(){
 		return now;
 	}

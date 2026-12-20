@@ -34,6 +34,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.LogicLock;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
@@ -805,6 +806,9 @@ public class GameScene extends PixelScene {
 
 		Emitter.freezeEmitters = false;
 		
+		//the host of a LAN room knows nothing about this floor any more, and neither does anyone else's picture of it
+		Lan.leftLevel();
+
 		scene = null;
 		Badges.saveGlobal();
 		Journal.saveGlobal();
@@ -1142,6 +1146,87 @@ public class GameScene extends PixelScene {
 		sprite.visible = local == null || local.fieldOfView == null || local.fieldOfView[hero.pos];
 		scene.mobs.add( sprite );
 		sortMobSprites();
+	}
+
+	// **********************
+	// *** Following the host's game ***
+	// **********************
+
+	//the ones below bring in what the host of a LAN room says about the floor, see LanMirror
+
+	/**
+	 * Takes a character off the floor. Whoever takes their place gets their sprite back,
+	 * unless the sprite is to play its end.
+	 */
+	public static CharSprite charLeaving( Char was, boolean end ) {
+		for ( Buff buff : was.buffs() ) Actor.remove( buff );
+		Actor.remove( was );
+		if (was instanceof Mob) Dungeon.level.mobs.remove( was );
+
+		CharSprite sprite = was.sprite;
+		was.sprite = null;
+		if (end) {
+			if (sprite != null) sprite.kill();
+			return null;
+		}
+		if (sprite != null) sprite.ch = null;
+		return sprite;
+	}
+
+	/** Puts a character on the floor, taking over the sprite of the one before them and walking over from where they stood. */
+	public static void charEntering( Char now, CharSprite sprite, int from ) {
+		if (now instanceof Mob) Dungeon.level.mobs.add( (Mob) now );
+		//nobody stands on a dead hero, but the party holds on to them all the same
+		if (now.isAlive() || !(now instanceof Hero)) Actor.add( now );
+
+		if (sprite == null) {
+			if (now instanceof Hero) {
+				addPartySprite( (Hero) now );
+			} else if ( now instanceof Mob && now.isAlive() && scene != null ) {
+				scene.addMobSprite( (Mob) now );
+			}
+			return;
+		}
+
+		now.sprite = sprite;
+		sprite.link( now );
+		if (sprite.isMoving) sprite.interruptMotion();
+		int width = Dungeon.level.width();
+		if ( from >= 0 && Math.abs( from % width - now.pos % width ) <= 1 && Math.abs( from / width - now.pos / width ) <= 1 ) {
+			sprite.place( from );
+			sprite.move( from, now.pos );
+		}
+	}
+
+	/** Something dropped that wasn't on the floor a moment ago. */
+	public static void heapArrived( Heap heap ) {
+		Dungeon.level.heaps.put( heap.pos, heap );
+		if (scene != null) scene.addHeapSprite( heap );
+	}
+
+	/** A heap is now as the host's game has it, read back as a new object. The sprite stays. */
+	public static void heapReplaced( Heap was, Heap now ) {
+		Dungeon.level.heaps.put( now.pos, now );
+		now.sprite = was.sprite;
+		if (now.sprite != null) now.sprite.link( now );
+	}
+
+	/** A heap is no more: picked up, opened, or gone up in smoke. */
+	public static void heapGone( int pos ) {
+		Heap was = Dungeon.level.heaps.remove( pos );
+		if (was != null && was.sprite != null) was.sprite.kill();
+	}
+
+	/** A cloud on the floor is now as the host's game has it. */
+	public static void blobChanged( Blob blob ) {
+		Blob was = Dungeon.level.blobs.get( blob.getClass() );
+		if ( was == null ) {
+			Dungeon.level.blobs.put( blob.getClass(), blob );
+			Actor.add( blob );
+			if (scene != null) scene.addBlobSprite( blob );
+		} else {
+			was.copyFrom( blob );
+		}
 	}
 
 	//ensures mob sprites are drawn from top to bottom, in case of overlap

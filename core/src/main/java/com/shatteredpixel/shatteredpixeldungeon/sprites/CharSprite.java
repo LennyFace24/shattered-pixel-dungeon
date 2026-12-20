@@ -40,6 +40,9 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.particles.FlameParticle;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.ShadowParticle;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.SnowParticle;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanCodec;
+import com.shatteredpixel.shatteredpixeldungeon.net.LanHost;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTilemap;
@@ -200,6 +203,8 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 	}
 
 	public void showStatusWithIcon( int color, String text, int icon, Object... args ) {
+		//the host of a LAN room has it shown on everyone else's screen as well, with the next frame
+		if (Lan.hosting()) LanHost.floated( ch, color, args.length > 0 ? Messages.format( text, args ) : text, icon );
 		if (visible) {
 			if (args.length > 0) {
 				text = Messages.format( text, args );
@@ -261,6 +266,8 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 	}
 	
 	public synchronized void attack( int cell, Callback callback ) {
+		//the host of a LAN room has everyone else see the swing too
+		LanHost.saw( ch, LanCodec.ATTACK, cell );
 		animCallback = callback;
 		turnTo( ch.pos, cell );
 		play( attack );
@@ -271,6 +278,7 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 	}
 	
 	public synchronized void operate( int cell, Callback callback ) {
+		LanHost.saw( ch, LanCodec.OPERATE, cell );
 		animCallback = callback;
 		turnTo( ch.pos, cell );
 		play( operate );
@@ -281,6 +289,7 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 	}
 	
 	public synchronized void zap( int cell, Callback callback ) {
+		LanHost.saw( ch, LanCodec.ZAP, cell );
 		animCallback = callback;
 		turnTo( ch.pos, cell );
 		play( zap );
@@ -872,6 +881,8 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 	 */
 	private void onTurn( Callback callback ) {
 		if (callback == null) return;
+		//no one's turn is carried on where there is only a picture of the game
+		if (Lan.mirroring()) return;
 		if (ch instanceof Hero) {
 			Dungeon.asHero( (Hero) ch, callback::call );
 		} else {

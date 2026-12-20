@@ -24,6 +24,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.net;
 
+import com.watabou.utils.Bundlable;
 import com.watabou.utils.Bundle;
 
 import org.json.JSONArray;
@@ -41,6 +42,7 @@ import java.util.Random;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -150,6 +152,53 @@ public class LanCodecTest {
 
 		sent.clear();
 		assertTrue( sent.differs( 1, "a" ) );
+	}
+
+	/** Anything on the floor with a state a save can tell apart. */
+	public static class Thing implements Bundlable {
+		public int count;
+
+		@Override
+		public void storeInBundle( Bundle bundle ) {
+			bundle.put( "count", count );
+		}
+
+		@Override
+		public void restoreFromBundle( Bundle bundle ) {
+			count = bundle.getInt( "count" );
+		}
+	}
+
+	@Test
+	public void somethingOnTheFloorTravelsTheWayTheSaveSystemKeepsIt() {
+		Thing thing = new Thing();
+		thing.count = 7;
+
+		JSONObject saved = LanCodec.saved( thing );
+		assertEquals( "it says what it is", Thing.class.getName(), saved.getString( LanCodec.CLASS_NAME ) );
+
+		Thing back = (Thing) LanCodec.thing( saved );
+		assertEquals( 7, back.count );
+		assertNotSame( "and comes back as another object of the same kind", thing, back );
+	}
+
+	@Test
+	public void whatAHeroCarriesIsntSentToTheOthers() {
+		JSONObject saved = new JSONObject().put( "HP", 20 ).put( "weapon", "sword" ).put( "armor", "leather" )
+				.put( "artifact", "cloak" ).put( "ring", "ring" ).put( "misc", "dart" ).put( "second_wep", "dagger" )
+				.put( "items", new JSONArray().put( "potion" ) );
+
+		LanCodec.stripBelongings( saved );
+
+		//what they wear is there for everyone to see anyway
+		assertTrue( saved.has( "HP" ) );
+		assertTrue( saved.has( "weapon" ) );
+		assertTrue( saved.has( "armor" ) );
+		assertFalse( saved.has( "artifact" ) );
+		assertFalse( saved.has( "ring" ) );
+		assertFalse( saved.has( "misc" ) );
+		assertFalse( saved.has( "second_wep" ) );
+		assertFalse( saved.has( "items" ) );
 	}
 
 	@Test

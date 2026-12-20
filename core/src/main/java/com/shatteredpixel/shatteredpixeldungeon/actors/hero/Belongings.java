@@ -165,6 +165,11 @@ public class Belongings implements Iterable<Item> {
 
 	// ***
 	
+	/** Hands the belongings over to another object of the same hero, read back from the host of a LAN room. */
+	void own( Hero hero ) {
+		owner = hero;
+	}
+
 	private static final String WEAPON		= "weapon";
 	private static final String ARMOR		= "armor";
 	private static final String ARTIFACT   = "artifact";

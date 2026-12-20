@@ -24,6 +24,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.net;
 
+import com.watabou.utils.Bundlable;
 import com.watabou.utils.Bundle;
 
 import org.json.JSONArray;
@@ -81,9 +82,80 @@ public final class LanCodec {
 	/** What a note is about. */
 	public static final String REASON = "reason";
 
+	/** What changed on the floor since the last one. Sent several times a second while hosting. */
+	public static final String FRAME = "frame";
+	/** Something a player wants their hero to do, which only the host's game can carry out. */
+	public static final String ORDER = "order";
+	/** A line for the game log that is one player's alone to read. */
+	public static final String LOG   = "log";
+
+	public static final String NOW     = "now";
+	public static final String MAP     = "map";
+	public static final String VISITED = "visited";
+	public static final String MAPPED  = "mapped";
+	/** Whether the floor's way out is sealed. */
+	public static final String LOCKED  = "locked";
+	/** Everyone on the floor but the heroes, each as their id and their saved self. */
+	public static final String CHARS   = "chars";
+	/** Those of them that are no more, by id. */
+	public static final String GONE    = "gone";
+	/** Heaps, plants and traps by the cell they are on, as their saved selves. */
+	public static final String HEAPS   = "heaps";
+	public static final String PLANTS  = "plants";
+	public static final String TRAPS   = "traps";
+	/** The cells that heaps, plants or traps are gone from, under the same three names. */
+	public static final String GONE_FROM = "goneFrom";
+	public static final String BLOBS   = "blobs";
+	public static final String GOLD    = "gold";
+	public static final String ENERGY  = "energy";
+	/** The landmarks and keys of the run. */
+	public static final String NOTES   = "notes";
+	/** Swings and floating texts seen since the last frame. */
+	public static final String ACTS    = "acts";
+	/** The player's own hero as the host's game has them, see SAVED and READY. */
+	public static final String ME      = "me";
+	public static final String SAVED   = "saved";
+	/** Whether a hero stands waiting for their player's orders. */
+	public static final String READY   = "ready";
+	/** Everyone's hero but the player's own, each as their id and their saved self. */
+	public static final String HEROES  = "heroes";
+
+	//of an order, and of an act
+	public static final String KIND   = "kind";
+	public static final String CELL   = "cell";
+	//of an act
+	public static final String COLOR  = "color";
+	public static final String ICON   = "icon";
+	public static final String ATTACK  = "attack";
+	public static final String ZAP     = "zap";
+	public static final String OPERATE = "operate";
+	public static final String TEXT    = "text";
+
+	/** The name a saved object carries of its class. */
+	public static final String CLASS_NAME = "__className";
+	/** The keys under which a saved hero holds what they carry but don't show. What they wear stays in. */
+	private static final String[] BELONGINGS = { "artifact", "misc", "ring", "second_wep", "items" };
+
 	/** A game message of the given kind. */
 	public static JSONObject msg( String kind ) {
 		return NetProtocol.msg( kind );
+	}
+
+	/** Something on the floor as it is saved, in the shape the save system reads back. */
+	public static JSONObject saved( Bundlable thing ) {
+		Bundle one = new Bundle();
+		one.put( Bundle.DEFAULT_KEY, thing );
+		return one.toJson().getJSONObject( Bundle.DEFAULT_KEY );
+	}
+
+	/** What saved made, read back into a new object. */
+	public static Bundlable thing( JSONObject saved ) {
+		return Bundle.wrap( new JSONObject().put( Bundle.DEFAULT_KEY, saved ) ).get( Bundle.DEFAULT_KEY );
+	}
+
+	/** Takes out of a saved hero what they carry, as that is nobody else's to be sent. */
+	public static void stripBelongings( JSONObject saved ) {
+		for ( String key : BELONGINGS ) saved.remove( key );
 	}
 
 	// **********************

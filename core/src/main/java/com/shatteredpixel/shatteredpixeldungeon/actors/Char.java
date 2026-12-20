@@ -1263,6 +1263,13 @@ public abstract class Char extends Actor {
 
 	}
 	
+	/** Puts a buff on this character that was read back for them elsewhere, without making a show of it as new. */
+	public synchronized void reattach( Buff buff ) {
+		buff.target = this;
+		buffs.add( buff );
+		Actor.add( buff );
+	}
+
 	public synchronized boolean remove( Buff buff ) {
 		
 		buffs.remove( buff );

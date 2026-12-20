@@ -80,6 +80,17 @@ public final class Party {
 		if (hero != null && !heroes.contains( hero )) heroes.add( hero );
 	}
 
+	/** Puts a hero where the same hero was a moment ago, such as one read back from the host of a LAN room. */
+	public static void replace( Hero was, Hero now ) {
+		for (int i = 0; i < heroes.size(); i++) {
+			if (heroes.get( i ) == was) {
+				heroes.set( i, now );
+				return;
+			}
+		}
+		heroes.add( now );
+	}
+
 	public static boolean anyAlive() {
 		for (Hero hero : heroes) {
 			if (hero.isAlive()) return true;
