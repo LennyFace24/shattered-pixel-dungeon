@@ -158,7 +158,8 @@ public final class LanMirror {
 	 * a tap or the back key does it for the player's own hero. Whether there was something to stop.
 	 */
 	public static boolean interrupt() {
-		if ( !active || Dungeon.hero == null || Dungeon.hero.ready ) return false;
+		//mid-stride shows as the hero not being ready to act, resting is told as it is
+		if ( !active || Dungeon.hero == null || (Dungeon.hero.ready && !Dungeon.hero.resting) ) return false;
 		order( LanCodec.STOP );
 		return true;
 	}
@@ -590,6 +591,7 @@ public final class LanMirror {
 		//a turn of the hero's has just ended, which is when the game hands the floor back to taps
 		boolean turnEnded = me.optBoolean( LanCodec.READY, true ) && !own.ready;
 		own.ready = me.optBoolean( LanCodec.READY, true );
+		own.resting = me.optBoolean( LanCodec.RESTING, false );
 		Light light = own.buff( Light.class );
 		own.viewDistance = light == null ? Dungeon.level.viewDistance : Math.max( Light.DISTANCE, Dungeon.level.viewDistance );
 

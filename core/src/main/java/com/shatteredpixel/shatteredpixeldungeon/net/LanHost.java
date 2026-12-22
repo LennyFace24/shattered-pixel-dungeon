@@ -498,9 +498,11 @@ public final class LanHost {
 			//their things go with their numbers on them, so that the player can mean any one of them
 			JSONObject saved = numbered( own );
 			boolean ready = own.ready && own.curAction == null;
-			String text = ready + saved.toString();
+			//resting goes with it, as anything but a tap on the floor puts an end to that
+			String text = ready + "/" + own.resting + saved.toString();
 			if ( mine.differs( player.id, text ) ) {
-				frame.put( LanCodec.ME, new JSONObject().put( LanCodec.SAVED, saved ).put( LanCodec.READY, ready ) );
+				frame.put( LanCodec.ME, new JSONObject().put( LanCodec.SAVED, saved ).put( LanCodec.READY, ready )
+						.put( LanCodec.RESTING, own.resting ) );
 				mine.sent( player.id, text );
 			} else {
 				frame.remove( LanCodec.ME );

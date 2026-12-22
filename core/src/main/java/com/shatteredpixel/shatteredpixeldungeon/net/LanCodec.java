@@ -151,6 +151,8 @@ public final class LanCodec {
 	public static final String ACTION = "action";
 	/** Whether to go on resting until something comes up. */
 	public static final String FULL   = "full";
+	/** Whether a player's own hero is resting until something comes up. */
+	public static final String RESTING = "resting";
 	/** Whether a run that is over was won. */
 	public static final String WON    = "won";
 	/** The number the host knows a thing by that has none of its own, see Refs. */
