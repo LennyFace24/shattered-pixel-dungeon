@@ -1,8 +1,11 @@
 name: Build
 
-# Every push builds all platform packages. Pushing a v* tag also publishes
-# them together as a GitHub Release, so players who want to play together can
-# grab packages built from the same commit.
+# A push to a branch runs the tests alone. The platform packages, which take
+# most of the runner time, are built for a v* tag or by hand: GitHub switches
+# the workflows of a fork off again when they use too much of its runners.
+# Pushing a v* tag also publishes the packages together as a GitHub Release,
+# so players who want to play together can grab packages built from the same
+# commit.
 on:
   push:
     branches: [ lan-coop, main, master ]
@@ -46,6 +49,7 @@ jobs:
 
   desktop-jar:
     name: Desktop JAR
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -66,6 +70,7 @@ jobs:
 
   desktop-windows:
     name: Windows package
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -89,6 +94,7 @@ jobs:
 
   desktop-macos:
     name: macOS package
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -115,6 +121,7 @@ jobs:
 
   android:
     name: Android debug APK
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
