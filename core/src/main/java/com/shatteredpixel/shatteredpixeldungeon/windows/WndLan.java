@@ -195,6 +195,7 @@ public class WndLan extends Window {
 				placeRow( btnChat, btnLeave, y );
 			} else {
 				//a hero is picked here, and the run is begun by the host
+				btnPick.icon( Icons.get( picked() ) );
 				placeRow( btnPick, hosting ? btnStart : null, y );
 				y += BTN_HEIGHT + MARGIN;
 				placeRow( btnChat, btnLeave, y );
@@ -309,6 +310,15 @@ public class WndLan extends Window {
 			list.append( "\n\n" ).append( Messages.get( this, "waiting" ) );
 		}
 		return list.toString();
+	}
+
+	/** The hero this player plays, or the first one there is until they have picked one. */
+	private static HeroClass picked() {
+		Net.Player me = Net.player( Net.myId() );
+		for ( HeroClass cls : HeroClass.values() ) {
+			if ( me != null && cls.name().equals( me.cls ) ) return cls;
+		}
+		return HeroClass.WARRIOR;
 	}
 
 	/** The title of the hero class picked, by its name as it travels, or that it is none. */
