@@ -49,6 +49,8 @@ import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.TitleScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
+import com.shatteredpixel.shatteredpixeldungeon.ui.AttackIndicator;
+import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.ui.GameLog;
 import com.shatteredpixel.shatteredpixeldungeon.ui.WndMirror;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
@@ -149,6 +151,16 @@ public final class LanMirror {
 	/** The same to go on waiting where they stand, until something comes up, or they have rested long enough. */
 	public static void orderRest( boolean fullRest ) {
 		Net.sendGame( LanCodec.msg( LanCodec.ORDER ).put( LanCodec.KIND, LanCodec.REST ).put( LanCodec.FULL, fullRest ) );
+	}
+
+	/**
+	 * Stops the player's own hero where the host's game has it, mid-stride or resting, the way
+	 * a tap or the back key does it for the player's own hero. Whether there was something to stop.
+	 */
+	public static boolean interrupt() {
+		if ( !active || Dungeon.hero == null || Dungeon.hero.ready ) return false;
+		order( LanCodec.STOP );
+		return true;
 	}
 
 	/** The same for anything that needs nothing said but what it is, such as looking around. */
@@ -575,6 +587,8 @@ public final class LanMirror {
 		own.refreshFromBundle( LanCodec.bundle( me, LanCodec.SAVED ) );
 		keep( own.belongings, had );
 
+		//a turn of the hero's has just ended, which is when the game hands the floor back to taps
+		boolean turnEnded = me.optBoolean( LanCodec.READY, true ) && !own.ready;
 		own.ready = me.optBoolean( LanCodec.READY, true );
 		Light light = own.buff( Light.class );
 		own.viewDistance = light == null ? Dungeon.level.viewDistance : Math.max( Light.DISTANCE, Dungeon.level.viewDistance );
@@ -582,6 +596,13 @@ public final class LanMirror {
 		rebindQuickslots( slots, numbers );
 		GameScene.updateItemDisplays = true;
 		GameScene.updateAvatar();
+		//what the end of the player's own hero's turn does where the game goes on, and so the
+		//floor takes taps again from the very first turn, as nothing here runs turns of its own
+		if ( turnEnded ) {
+			GameScene.ready();
+			AttackIndicator.updateState();
+		}
+		BuffIndicator.refreshHero();
 
 		if ( living && !own.isAlive() ) {
 			if ( own.sprite != null ) own.sprite.kill();

@@ -619,6 +619,12 @@ public final class LanHost {
 			if ( standing( hero ) ) Dungeon.asHero( hero, () -> hero.rest( msg.optBoolean( LanCodec.FULL, false ) ) );
 		} else if ( LanCodec.SEARCH.equals( kind ) ) {
 			if ( standing( hero ) ) Dungeon.asHero( hero, () -> hero.search( true ) );
+		} else if ( LanCodec.STOP.equals( kind ) ) {
+			//the same way a tap or the back key stops the player's own hero, mid-stride or resting
+			Dungeon.asHero( hero, () -> {
+				hero.curAction = null;
+				hero.resting = false;
+			} );
 		} else if ( LanCodec.TARGET.equals( kind ) ) {
 			CellSelector.Listener listener = targets.remove( from );
 			//an answer to an ask that is over, the game having asked again or moved on, is late
