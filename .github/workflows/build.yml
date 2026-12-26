@@ -114,10 +114,19 @@ jobs:
       # ditto keeps the symlinks and permissions an .app bundle needs
       - name: Zip
         run: cd desktop/build/jpackage && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" ../../../pixel-dungeon-lan-macos-x64.zip
+      # A disk image is what a Mac is used to being handed: the app, beside a shortcut to the folder it is dragged into
+      - name: Disk image
+        run: |
+          stage="$(mktemp -d)"
+          ditto "desktop/build/jpackage/$APP_NAME.app" "$stage/$APP_NAME.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$stage" -ov -format UDZO -fs HFS+ pixel-dungeon-lan-macos-x64.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-macos
-          path: pixel-dungeon-lan-macos-x64.zip
+          path: |
+            pixel-dungeon-lan-macos-x64.zip
+            pixel-dungeon-lan-macos-x64.dmg
 
   desktop-macos-arm64:
     name: macOS package for Apple silicon
@@ -150,10 +159,19 @@ jobs:
       # ditto keeps the symlinks and permissions an .app bundle needs
       - name: Zip
         run: cd desktop/build/jpackage && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" ../../../pixel-dungeon-lan-macos-arm64.zip
+      # A disk image is what a Mac is used to being handed: the app, beside a shortcut to the folder it is dragged into
+      - name: Disk image
+        run: |
+          stage="$(mktemp -d)"
+          ditto "desktop/build/jpackage/$APP_NAME.app" "$stage/$APP_NAME.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$stage" -ov -format UDZO -fs HFS+ pixel-dungeon-lan-macos-arm64.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-macos-arm64
-          path: pixel-dungeon-lan-macos-arm64.zip
+          path: |
+            pixel-dungeon-lan-macos-arm64.zip
+            pixel-dungeon-lan-macos-arm64.dmg
 
   android:
     name: Android debug APK
