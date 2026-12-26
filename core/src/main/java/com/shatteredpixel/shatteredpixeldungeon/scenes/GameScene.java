@@ -831,8 +831,9 @@ public class GameScene extends PixelScene {
 		}
 		synchronized (actorThread) {
 			if (interrupt) actorThread.interrupt();
-			//the actor thread may be waiting for the logic lock, so let go of it while waiting
-			LogicLock.without( () -> {
+			//the actor thread may be waiting for the logic lock, so let go of it while waiting,
+			//with the frames that run meanwhile left to the player's own hero
+			Dungeon.unlocked( () -> {
 				try {
 					actorThread.wait(msToWait);
 				} catch (InterruptedException e) {
@@ -1869,6 +1870,8 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static void ready() {
+		//the floor waits for a tap only where the player's own hero is played
+		if (Dungeon.hero != Party.local()) return;
 		selectCell( defaultCellListener );
 		QuickSlotButton.cancel();
 		InventoryPane.cancelTargeting();

@@ -22,9 +22,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.actors.buffs;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
-import com.shatteredpixel.shatteredpixeldungeon.actors.LogicLock;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.CursedWand;
@@ -74,9 +74,10 @@ public class GravityChaosTracker extends Buff {
 	public boolean act() {
 
 		//wait until all sprites have finished moving
-		//they are moved along by the render thread, which needs the logic lock for that
+		//they are moved along by the render thread, which needs the logic lock for that,
+		//and it runs its frames meanwhile as the player's own hero, whoever's turn this is
 		for (Char ch : Actor.chars()){
-			LogicLock.without( () -> {
+			Dungeon.unlocked( () -> {
 				try {
 					synchronized (ch.sprite) {
 						if (ch.sprite.isMoving) {

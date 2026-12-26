@@ -137,7 +137,7 @@ public class MindForm extends ClericSpell {
 					else
 						QuickSlotButton.target(Actor.findChar(cell));
 
-					wand.fx(shot, new Callback() {
+					wand.fx(shot, Dungeon.laterAs( Dungeon.hero, new Callback() {
 						public void call() {
 							wand.onZap(shot);
 							if (Random.Float() < WondrousResin.extraCurseEffectChance()){
@@ -154,7 +154,7 @@ public class MindForm extends ClericSpell {
 							((ClassArmor)Dungeon.hero.belongings.armor()).charge -= Trinity.trinityChargeUsePerEffect(wand.getClass());
 							wand.wandUsed();
 						}
-					});
+					} ));
 				}
 			} else if (thrown() != null){
 				MissileWeapon thrown = thrown();

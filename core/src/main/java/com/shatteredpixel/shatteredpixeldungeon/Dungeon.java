@@ -23,6 +23,7 @@ package com.shatteredpixel.shatteredpixeldungeon;
 
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.LogicLock;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Amok;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Awareness;
@@ -318,7 +319,29 @@ public class Dungeon {
 	public static Callback asHeroLater( Callback task ) {
 		Hero hero = Dungeon.hero;
 		if ( hero == null || hero == Party.local() ) return task;
+		return laterAs( hero, task );
+	}
+
+	/**
+	 * A task for the game to do later, as the given hero, such as what finishes a zap when its
+	 * bolt lands: it is still their turn then, whoever's code ran in between.
+	 */
+	public static Callback laterAs( Hero hero, Callback task ) {
 		return () -> asHero( hero, task::call );
+	}
+
+	/**
+	 * Waits with the logic lock let go of, as in LogicLock.without, for something the render
+	 * thread has a hand in. The frames it runs meanwhile are the player's own, so whoever's turn
+	 * it is gives way to their hero for the wait, and has the turn back after it.
+	 */
+	public static void unlocked( Runnable wait ) {
+		Hero local = Party.local();
+		if ( local == null || local == Dungeon.hero ) {
+			LogicLock.without( wait );
+		} else {
+			asHero( local, () -> LogicLock.without( wait ) );
+		}
 	}
 
 	//the level's own view, which is the local hero's, remembered while someone else's is swapped in

@@ -750,41 +750,40 @@ public abstract class Wand extends Item {
 						}
 					}
 					
+					//the zap is still the user's turn while its bolt flies, and the game stays busy with them,
+					//whoever's code runs in between
+					final Hero user = curUser;
 					if (curWand.cursed){
 						if (!curWand.cursedKnown){
 							GLog.n(Messages.get(Wand.class, "curse_discover", curWand.name()));
 						}
 						CursedWand.cursedZap(curWand,
-								curUser,
-								new Ballistica(curUser.pos, target, Ballistica.MAGIC_BOLT),
-								new Callback() {
-									@Override
-									public void call() {
-										curWand.wandUsed();
-									}
-								});
-					} else {
-						curWand.fx(shot, new Callback() {
-							public void call() {
-								curWand.onZap(shot);
-								if (Random.Float() < WondrousResin.extraCurseEffectChance()){
-									WondrousResin.forcePositive = true;
-									CursedWand.cursedZap(curWand,
-											curUser,
-											new Ballistica(curUser.pos, target, Ballistica.MAGIC_BOLT), new Callback() {
-												@Override
-												public void call() {
-													WondrousResin.forcePositive = false;
-													curWand.wandUsed();
-												}
-											});
-								} else {
+								user,
+								new Ballistica(user.pos, target, Ballistica.MAGIC_BOLT),
+								Dungeon.laterAs( user, () -> {
+									curUser = user;
 									curWand.wandUsed();
-								}
+								} ));
+					} else {
+						curWand.fx(shot, Dungeon.laterAs( user, () -> {
+							curUser = user;
+							curWand.onZap(shot);
+							if (Random.Float() < WondrousResin.extraCurseEffectChance()){
+								WondrousResin.forcePositive = true;
+								CursedWand.cursedZap(curWand,
+										user,
+										new Ballistica(user.pos, target, Ballistica.MAGIC_BOLT),
+										Dungeon.laterAs( user, () -> {
+											WondrousResin.forcePositive = false;
+											curUser = user;
+											curWand.wandUsed();
+										} ));
+							} else {
+								curWand.wandUsed();
 							}
-						});
-
+						} ));
 					}
+
 					curWand.cursedKnown = true;
 					
 				}
