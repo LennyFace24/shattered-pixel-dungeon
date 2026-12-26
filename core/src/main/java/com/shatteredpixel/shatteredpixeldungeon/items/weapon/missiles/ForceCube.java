@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.SnipersMark;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfBlastWave;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.TenguDartTrap;
@@ -121,6 +122,7 @@ public class ForceCube extends MissileWeapon {
 
 		//if we're applying sniper's mark, prioritize giving it to the primary target of the attack
 		if (curUser.subClass == HeroSubClass.SNIPER && primaryTarget != null && primaryTarget.isActive()){
+			final Hero sniper = curUser;
 			Actor.add(new Actor() {
 
 				{
@@ -129,7 +131,7 @@ public class ForceCube extends MissileWeapon {
 
 				@Override
 				protected boolean act() {
-					SnipersMark mark = Dungeon.hero.buff(SnipersMark.class);
+					SnipersMark mark = sniper.buff(SnipersMark.class);
 					if (mark != null && primaryTarget.isActive()){
 						mark.object = primaryTarget.id();
 					}

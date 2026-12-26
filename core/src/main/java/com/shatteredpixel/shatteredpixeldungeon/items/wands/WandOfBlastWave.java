@@ -157,7 +157,8 @@ public class WandOfBlastWave extends DamageWand {
 		final boolean finalCollided = collided && collideDmg;
 		final int initialpos = ch.pos;
 
-		Actor.add(new Pushing(ch, ch.pos, newPos, new Callback() {
+		//a hero who is pushed is "the hero" while they land, whoever's turn it is
+		Callback landed = new Callback() {
 			public void call() {
 				if (initialpos != ch.pos || Actor.findChar(newPos) != null) {
 					//something caused movement or added chars before pushing resolved, cancel to be safe.
@@ -189,7 +190,9 @@ public class WandOfBlastWave extends DamageWand {
 					Dungeon.observe();
 				}
 			}
-		}));
+		};
+		if (ch instanceof Hero) landed = Dungeon.laterAs( (Hero) ch, landed );
+		Actor.add(new Pushing(ch, ch.pos, newPos, landed));
 	}
 
 	public static class Knockback{}

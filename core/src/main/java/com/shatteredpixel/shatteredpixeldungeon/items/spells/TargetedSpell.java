@@ -22,6 +22,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.items.spells;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Invisibility;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
@@ -101,11 +102,14 @@ public abstract class TargetedSpell extends Spell {
 				
 				curUser.busy();
 				
-				curSpell.fx(shot, new Callback() {
+				//the spell is cast when its effect has played, as the hero who cast it
+				final Hero user = curUser;
+				curSpell.fx(shot, Dungeon.laterAs( user, new Callback() {
 					public void call() {
-						curSpell.affectTarget(shot, curUser);
+						curUser = user;
+						curSpell.affectTarget(shot, user);
 					}
-				});
+				} ));
 				
 			}
 				

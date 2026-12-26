@@ -112,7 +112,7 @@ public class HolyLance extends TargetedClericSpell {
 					reset(hero.sprite,
 							enemy.sprite,
 							new HolyLanceVFX(),
-							new Callback() {
+							Dungeon.laterAs( hero, new Callback() {
 								@Override
 								public void call() {
 									int min = 15 + 15*Dungeon.hero.pointsInTalent(Talent.HOLY_LANCE);
@@ -133,13 +133,13 @@ public class HolyLance extends TargetedClericSpell {
 									onSpellCast(tome, hero);
 									FlavourBuff.affect(hero, LanceCooldown.class, 30f);
 								}
-							});
+							} ));
 		} else {
 			((MissileSprite) hero.sprite.parent.recycle(MissileSprite.class)).
 					reset(hero.sprite,
 							target,
 							new HolyLanceVFX(),
-							new Callback() {
+							Dungeon.laterAs( hero, new Callback() {
 								@Override
 								public void call() {
 									Splash.at(target, 0xFFFFFFFF, 10);
@@ -148,7 +148,7 @@ public class HolyLance extends TargetedClericSpell {
 									onSpellCast(tome, hero);
 									FlavourBuff.affect(hero, LanceCooldown.class, 30f);
 								}
-							});
+							} ));
 		}
 
 	}

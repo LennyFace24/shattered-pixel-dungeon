@@ -213,11 +213,13 @@ public class LloydsBeacon extends Artifact {
 					curUser.sprite.zap(bolt.collisionPos);
 					curUser.busy();
 
+					//the beacon has done its work when its light has landed, as the hero who holds it
+					final Hero user = curUser;
 					MagicMissile.boltFromChar(curUser.sprite.parent,
 							MagicMissile.BEACON,
 							curUser.sprite,
 							bolt.collisionPos,
-							new Callback() {
+							Dungeon.laterAs( user, new Callback() {
 								@Override
 								public void call() {
 									if (ch != null) {
@@ -250,9 +252,9 @@ public class LloydsBeacon extends Artifact {
 
 										}
 									}
-									curUser.spendAndNext(1f);
+									user.spendAndNext(1f);
 								}
-							});
+							} ));
 
 				}
 

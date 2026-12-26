@@ -275,11 +275,12 @@ public class Item implements Bundlable {
 						TippedDart.lostDarts = 0;
 						if (!d.collect()){
 							//have to handle this in an actor as we can't manipulate the heap during pickup
+							final Hero collector = Dungeon.hero;
 							Actor.add(new Actor() {
 								{ actPriority = VFX_PRIO; }
 								@Override
 								protected boolean act() {
-									Dungeon.level.drop(d, Dungeon.hero.pos).sprite.drop();
+									Dungeon.level.drop(d, collector.pos).sprite.drop();
 									Actor.remove(this);
 									return true;
 								}

@@ -28,6 +28,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.LogicLock;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
@@ -85,8 +86,9 @@ public class Lan implements Net.Listener {
 	/** Starts delivering room events to the game. Call once at startup, on the render thread. */
 	public static void init() {
 		Net.setListener( INSTANCE );
-		//what the game hands over to the render thread to do later is done as whoever handed it in
-		Game.taskWrapper = Dungeon::asHeroLater;
+		//what the game hands over to the render thread to do later is done as whoever handed it in,
+		//and with the logic held, as it runs between the frames, where nothing else holds it
+		Game.taskWrapper = task -> () -> LogicLock.with( () -> Dungeon.asHeroLater( task ).call() );
 	}
 
 	// **********************

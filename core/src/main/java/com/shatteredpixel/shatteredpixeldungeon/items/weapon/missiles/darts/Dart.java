@@ -190,12 +190,13 @@ public class Dart extends MissileWeapon {
 			int[] distance = PathFinder.distance.clone();
 			for (Char ch : Actor.chars()){
 				if (ch == target){
+					final Hero shooter = Dungeon.hero;
 					Actor.add(new Actor() {
 						{ actPriority = VFX_PRIO; }
 						@Override
 						protected boolean act() {
 							if (!ch.isAlive()){
-								bow.onAbilityKill(Dungeon.hero, ch);
+								bow.onAbilityKill(shooter, ch);
 							}
 							Actor.remove(this);
 							return true;

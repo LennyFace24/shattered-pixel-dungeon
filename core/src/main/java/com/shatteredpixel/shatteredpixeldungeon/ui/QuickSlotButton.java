@@ -28,6 +28,7 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.Waterskin;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
@@ -393,6 +394,8 @@ public class QuickSlotButton extends Button {
 	}
 	
 	public static void target( Char target ) {
+		//the slots, and the health shown over them, are the player's own
+		if (Dungeon.hero != Party.local()) return;
 		if (target != null
 				&& target.alignment != Char.Alignment.ALLY
 				&& !Char.hasProp(target, Char.Property.OBJECT)) {

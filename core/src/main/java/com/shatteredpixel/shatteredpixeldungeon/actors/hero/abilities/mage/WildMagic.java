@@ -144,7 +144,7 @@ public class WildMagic extends ArmorAbility {
 		float startTime = Game.timeTotal;
 		if (cur.tryToZap(hero, cell)) {
 			if (!cur.cursed) {
-				cur.fx(aim, new Callback() {
+				cur.fx(aim, Dungeon.laterAs( hero, new Callback() {
 					@Override
 					public void call() {
 						cur.onZap(aim);
@@ -188,7 +188,7 @@ public class WildMagic extends ArmorAbility {
 							}
 						}
 					}
-				});
+				} ));
 
 			} else {
 				CursedWand.cursedZap(cur,

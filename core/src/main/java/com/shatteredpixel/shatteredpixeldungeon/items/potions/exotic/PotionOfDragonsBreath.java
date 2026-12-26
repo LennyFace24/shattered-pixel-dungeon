@@ -155,7 +155,7 @@ public class PotionOfDragonsBreath extends ExoticPotion {
 								MagicMissile.FIRE_CONE,
 								curUser.sprite,
 								bolt.path.get(dist / 2),
-								new Callback() {
+								Dungeon.laterAs( curUser, new Callback() {
 									@Override
 									public void call() {
 										ArrayList<Integer> adjacentCells = new ArrayList<>();
@@ -207,7 +207,7 @@ public class PotionOfDragonsBreath extends ExoticPotion {
 											}
 										}
 									}
-								});
+								} ));
 						
 					}
 				});
