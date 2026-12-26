@@ -93,7 +93,7 @@ jobs:
           path: pixel-dungeon-lan-windows-x64.zip
 
   desktop-macos:
-    name: macOS package
+    name: macOS package for Intel
     if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     timeout-minutes: 60
@@ -118,6 +118,42 @@ jobs:
         with:
           name: desktop-macos
           path: pixel-dungeon-lan-macos-x64.zip
+
+  desktop-macos-arm64:
+    name: macOS package for Apple silicon
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      # The runner is a Mac with Apple silicon, so Java and its packaging tool run on it natively, with no Rosetta 2
+      - name: Build native package
+        run: ./gradlew desktop:jpackageImage -PmacArch=aarch64
+      # The package is worth nothing on the Macs it is made for if an x64 Java ended up in it
+      - name: Check the package is arm64
+        run: |
+          app="desktop/build/jpackage/$APP_NAME.app"
+          java_lib="$(find "$app/Contents/runtime" -name libjli.dylib | head -n 1)"
+          [ -n "$java_lib" ]
+          for binary in "$app"/Contents/MacOS/* "$java_lib"; do
+            archs="$(lipo -archs "$binary")"
+            echo "$binary: $archs"
+            [ "$archs" = "arm64" ] || exit 1
+          done
+      # ditto keeps the symlinks and permissions an .app bundle needs
+      - name: Zip
+        run: cd desktop/build/jpackage && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" ../../../pixel-dungeon-lan-macos-arm64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos-arm64
+          path: pixel-dungeon-lan-macos-arm64.zip
 
   android:
     name: Android debug APK
@@ -148,7 +184,7 @@ jobs:
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, desktop-jar, desktop-windows, desktop-macos, android]
+    needs: [test, desktop-jar, desktop-windows, desktop-macos, desktop-macos-arm64, android]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -163,5 +199,6 @@ jobs:
             release-assets/desktop-jar/*
             release-assets/desktop-windows/*
             release-assets/desktop-macos/*
+            release-assets/desktop-macos-arm64/*
             release-assets/android-debug-apk/*
           fail_on_unmatched_files: true
