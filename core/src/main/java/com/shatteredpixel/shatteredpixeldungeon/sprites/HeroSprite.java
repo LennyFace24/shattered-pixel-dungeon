@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.HeroDisguise;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Party;
+import com.shatteredpixel.shatteredpixeldungeon.net.Lan;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.watabou.gltextures.SmartTexture;
 import com.watabou.gltextures.TextureCache;
@@ -76,7 +77,7 @@ public class HeroSprite extends CharSprite {
 	
 	public void updateArmor() {
 
-		TextureFilm film = new TextureFilm( tiers(), ((Hero) ch).tier(), FRAME_WIDTH, FRAME_HEIGHT );
+		TextureFilm film = new TextureFilm( tiers(), lookOf( (Hero) ch ), FRAME_WIDTH, FRAME_HEIGHT );
 		
 		idle = new Animation( 1, true );
 		idle.frames( film, 0, 0, 0, 1, 0, 0, 1, 1 );
@@ -185,11 +186,24 @@ public class HeroSprite extends CharSprite {
 		return tiers;
 	}
 
+	/** The row of a hero's sheet with them in the outfit of their class, which their class armour shows as well. */
+	private static final int CLASS_LOOK = 6;
+
+	/**
+	 * The row of their sheet a hero is drawn from. Every hero starts out in the same cloth armour,
+	 * which tells of their class by nothing but the head, so that in a room full of players nobody
+	 * could tell at a glance who plays what: there each hero wears the outfit of their class, whatever
+	 * their armour, and anywhere else they are drawn as their armour has them.
+	 */
+	public static int lookOf( Hero hero ) {
+		return Lan.active() ? CLASS_LOOK : hero.tier();
+	}
+
 	public static Image avatar( Hero hero ){
 		if (hero.buff(HeroDisguise.class) != null){
-			return avatar(hero.buff(HeroDisguise.class).getDisguise(), hero.tier());
+			return avatar(hero.buff(HeroDisguise.class).getDisguise(), lookOf( hero ));
 		} else {
-			return avatar(hero.heroClass, hero.tier());
+			return avatar(hero.heroClass, lookOf( hero ));
 		}
 	}
 	
